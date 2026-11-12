@@ -1,0 +1,139 @@
+{
+  "manifestVersion": 2,
+  "id": "braintree",
+  "name": "Braintree",
+  "version": "1.0.0",
+  "author": "Innovayse",
+  "description": "Card payments through Braintree Drop-in, with refunds and a status that is always read from Braintree.",
+  "type": "Payment",
+  "category": "Payment Gateways",
+  "color": "#003087",
+  "tags": ["payments", "cards", "braintree", "drop-in", "refunds"],
+  "icon": "assets/icon.svg",
+  "entryPoint": "Innovayse.Hostpanel.Plugins.Braintree.Application.BraintreePaymentGateway",
+  "sdkVersion": "1.0",
+  "license": "Proprietary",
+  "minHostVersion": "0.4.0",
+  "permissions": [],
+  "documentationUrl": "https://github.com/innovayse/hostpanel-braintree#readme",
+  "supportUrl": "https://github.com/innovayse/hostpanel-braintree/issues",
+  "showInIntegrations": true,
+  "integrationsCategory": "Payment Gateways",
+  "capabilities": ["endpoints", "paymentReturn"],
+  "api": {
+    "callbacks": [
+      { "method": "get", "path": "/checkout" }
+    ]
+  },
+  "externalOrigins": [
+    "https://js.braintreegateway.com",
+    "https://assets.braintreegateway.com",
+    "https://api.braintreegateway.com",
+    "https://api.sandbox.braintreegateway.com",
+    "https://payments.braintree-api.com",
+    "https://payments.sandbox.braintree-api.com"
+  ],
+  "settings": [
+    {
+      "key": "mode",
+      "label": "setting.mode",
+      "type": "select",
+      "required": true,
+      "default": "sandbox",
+      "description": "setting.mode.help",
+      "options": [
+        { "value": "sandbox", "label": "Sandbox (no real money)" },
+        { "value": "live", "label": "Live (real money)" }
+      ]
+    },
+    {
+      "key": "currency",
+      "label": "setting.currency",
+      "type": "select",
+      "required": true,
+      "default": "USD",
+      "description": "setting.currency.help",
+      "options": [
+        { "value": "AUD", "label": "AUD" },
+        { "value": "BRL", "label": "BRL" },
+        { "value": "CAD", "label": "CAD" },
+        { "value": "CHF", "label": "CHF" },
+        { "value": "CZK", "label": "CZK" },
+        { "value": "DKK", "label": "DKK" },
+        { "value": "EUR", "label": "EUR" },
+        { "value": "GBP", "label": "GBP" },
+        { "value": "HKD", "label": "HKD" },
+        { "value": "ILS", "label": "ILS" },
+        { "value": "JPY", "label": "JPY" },
+        { "value": "MXN", "label": "MXN" },
+        { "value": "NOK", "label": "NOK" },
+        { "value": "NZD", "label": "NZD" },
+        { "value": "PLN", "label": "PLN" },
+        { "value": "SEK", "label": "SEK" },
+        { "value": "SGD", "label": "SGD" },
+        { "value": "THB", "label": "THB" },
+        { "value": "USD", "label": "USD" },
+        { "value": "ZAR", "label": "ZAR" }
+      ]
+    },
+    {
+      "key": "public_key",
+      "label": "setting.publicKey",
+      "type": "text",
+      "required": true,
+      "description": "setting.publicKey.help"
+    },
+    {
+      "key": "private_key",
+      "label": "setting.privateKey",
+      "type": "secret",
+      "required": true,
+      "description": "setting.privateKey.help"
+    },
+    {
+      "key": "merchant_account_id",
+      "label": "setting.merchantAccountId",
+      "type": "text",
+      "required": false,
+      "description": "setting.merchantAccountId.help"
+    }
+  ],
+  "locales": {
+    "en": {
+      "setting.mode": "Mode",
+      "setting.mode.help": "Sandbox moves no real money. Keys of the sandbox and of the live account are not interchangeable.",
+      "setting.currency": "Currency",
+      "setting.currency.help": "The currency invoices are charged in. It must be the currency of the merchant account the payments go to.",
+      "setting.publicKey": "Public key",
+      "setting.publicKey.help": "The public key from the API keys page of the Braintree control panel.",
+      "setting.privateKey": "Private key",
+      "setting.privateKey.help": "The private key from the same page. It is stored encrypted and never shown again.",
+      "setting.merchantAccountId": "Merchant account ID",
+      "setting.merchantAccountId.help": "Optional. The merchant account the payments go to. Leave it empty for the default merchant account."
+    },
+    "ru": {
+      "setting.mode": "Режим",
+      "setting.mode.help": "Sandbox не двигает реальные деньги. Ключи sandbox и боевого аккаунта не взаимозаменяемы.",
+      "setting.currency": "Валюта",
+      "setting.currency.help": "Валюта, в которой выставляются счета. Она должна совпадать с валютой мерчант-аккаунта, на который идут платежи.",
+      "setting.publicKey": "Публичный ключ",
+      "setting.publicKey.help": "Публичный ключ со страницы API-ключей панели управления Braintree.",
+      "setting.privateKey": "Приватный ключ",
+      "setting.privateKey.help": "Приватный ключ с той же страницы. Хранится в зашифрованном виде и больше не показывается.",
+      "setting.merchantAccountId": "ID мерчант-аккаунта",
+      "setting.merchantAccountId.help": "Необязательно. Мерчант-аккаунт, на который идут платежи. Оставьте пустым для аккаунта по умолчанию."
+    },
+    "hy": {
+      "setting.mode": "Ռեժիմ",
+      "setting.mode.help": "Sandbox-ը իրական գումար չի տեղափոխում։ Sandbox-ի և իրական հաշվի բանալիները փոխարինելի չեն։",
+      "setting.currency": "Արժույթ",
+      "setting.currency.help": "Արժույթը, որով գանձվում են հաշիվները։ Այն պետք է համընկնի այն merchant հաշվի արժույթին, որին գնում են վճարումները։",
+      "setting.publicKey": "Հրապարակային բանալի",
+      "setting.publicKey.help": "Հրապարակային բանալին Braintree-ի կառավարման վահանակի API բանալիների էջից։",
+      "setting.privateKey": "Գաղտնի բանալի",
+      "setting.privateKey.help": "Գաղտնի բանալին նույն էջից։ Պահվում է գաղտնագրված և այլևս չի ցուցադրվում։",
+      "setting.merchantAccountId": "Merchant հաշվի ID",
+      "setting.merchantAccountId.help": "Ըստ ցանկության։ Merchant հաշիվը, որին գնում են վճարումները։ Թողեք դատարկ՝ լռելյայն հաշվի համար։"
+    }
+  }
+}
