@@ -144,6 +144,25 @@ public sealed class BraintreeGetStatusTests
     }
 
     /// <summary>
+    /// A settlement that is only pending can still fail, so it is not paid yet.
+    /// </summary>
+    [Fact]
+    public async Task GetStatus_SettlementPending_IsStillPending()
+    {
+        var harness = new GatewayHarness();
+        var reference = (await harness.CreatePaymentAsync()).GatewayOrderId;
+        harness.Handler.Reply(
+            BraintreeSamples.FindTransaction,
+            HttpStatusCode.OK,
+            BraintreeSamples.Search(BraintreeSamples.Transaction(reference, "SETTLEMENT_PENDING")));
+
+        var status = await harness.Gateway.GetStatusAsync(reference, CancellationToken.None);
+
+        Assert.Equal(GatewayPaymentState.Pending, status.State);
+        Assert.Null(status.TransactionId);
+    }
+
+    /// <summary>
     /// More than one transaction for a reference is not a payment anybody can trust, so it throws.
     /// </summary>
     [Fact]

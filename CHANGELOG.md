@@ -10,7 +10,7 @@ The first release; the version in `plugin.json` and the project is 1.0.0, and th
 
 ### Added
 
-- Braintree payment gateway plugin published by Innovayse, built against `Hostpanel.Sdk` 3.7.0, manifest version 2.
+- Braintree payment gateway plugin published by Innovayse, built against `Hostpanel.Sdk` 3.7.0, manifest version 2, for host 0.5.0 or later.
 - Card payments through the Braintree GraphQL API and Drop-in as a browser step: the plugin serves a checkout page as a
   callback route, the payer completes the card form there, and `IPaymentReturnPlugin.CompleteAsync` charges the returned
   payment method nonce once with `chargePaymentMethod`.

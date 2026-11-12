@@ -16,6 +16,13 @@ the plugin charges the payment method nonce it produces.
   authorization.
 - License: proprietary, all rights reserved by Innovayse (see `LICENSE`).
 
+## Host requirement
+
+The plugin needs Hostpanel **0.5.0** or later (`minHostVersion`), the release that ships the browser step, HTML
+callback replies served under a content security policy that allows the plugin's `externalOrigins` inside a sandbox
+without the same origin, and the return parameters passed to `CompleteAsync`. Host 0.4.0 does not have them. The
+host also gives the plugin an advanced store; the plugin refuses to start without one. This release is not tagged.
+
 ## How a payment runs
 
 1. **Start.** `CreatePaymentAsync` keeps the amount and the return address in the plugin's store for 24 hours and answers
@@ -28,25 +35,28 @@ the plugin charges the payment method nonce it produces.
    submits, the browser goes back to the host's return address with `payment_method_nonce=<nonce>` in the query. The
    route moves no money and decides nothing; an unknown, expired or malformed reference is always the same 404.
 3. **Complete.** The host calls `CompleteAsync` with the return parameters. It first looks for a transaction that
-   already carries the reference and, if there is one, answers its status and charges nothing. Otherwise it charges the
+   already carries the reference and, if there is one, answers its status and charges nothing. Otherwise it takes a
+   two minute claim on the reference in the store (`SetIfAbsentAsync`), so two tabs with two nonces never charge twice,
+   and the call that does not get the claim answers `Pending`. With the claim it looks once more, then charges the
    nonce with `chargePaymentMethod` for the amount it kept itself, with the reference as the order id. The nonce comes
-   from the payer's browser and is never trusted for an amount or an order. A nonce Braintree documents as unusable
-   (already used, unknown or expired) is a declined payment; a second request that races the first answers the
-   transaction the first one made. Any other failure throws, because the money may or may not have moved.
+   from the payer's browser and is never trusted for an amount or an order. A transaction charged for another amount
+   or currency than the kept one stays `Pending` with a warning. A nonce Braintree documents as unusable (already
+   used, unknown or expired) does not decline the payment, because an earlier attempt may have moved the money and the
+   search can lag: it answers the transaction if there is one and `Pending` otherwise. Any other failure throws.
 4. **Status.** `GetStatusAsync` searches for the transaction by its order id. None yet is `Pending` with the word
    `notCharged`. A transaction is `Paid` only when it carries exactly the reference as its order id, has an id, a known
    currency and an amount that reads exactly and is above zero; the host receives that amount and currency to compare
    with the invoice.
 5. **Refund.** The host's refund id is kept at Braintree as the order id of the refund. A retry first looks for a refund
-   of the transaction that carries that id and answers it, and treats a refunded total that already covers
-   `AlreadyRefundedMinor + AmountMinor` as the same refund, so a refund is never sent twice. A transaction that has not
+   of the transaction that carries that id and answers it, so a refund is never sent twice; only that id decides,
+   and the amounts already refunded only bound the total. A transaction that has not
    settled is refused with a clear message, because Braintree wants it voided instead, which this plugin does not do.
 
 | Braintree status | Reported to the host |
 |---|---|
-| `SUBMITTED_FOR_SETTLEMENT`, `SETTLING`, `SETTLED`, `SETTLEMENT_CONFIRMED`, `SETTLEMENT_PENDING` | `Paid` |
+| `SUBMITTED_FOR_SETTLEMENT`, `SETTLING`, `SETTLED`, `SETTLEMENT_CONFIRMED` | `Paid` |
 | `PROCESSOR_DECLINED`, `GATEWAY_REJECTED`, `FAILED`, `SETTLEMENT_DECLINED`, `AUTHORIZATION_EXPIRED`, `VOIDED` | `Declined` |
-| `AUTHORIZING`, `AUTHORIZED`, any other word | `Pending` |
+| `AUTHORIZING`, `AUTHORIZED`, `SETTLEMENT_PENDING` (it can still fail), any other word | `Pending` |
 
 Words are read by exact name from tables in `BraintreeWire`, never from an enum name, and the host is given only the
 documented word or `unknown`.
@@ -75,15 +85,12 @@ an error of any other class is an unknown outcome and throws.
 These follow Braintree's published GraphQL documentation and the SDK documentation, and have not been run against
 Braintree from this repository, because the tests never reach the network:
 
-- **The host must serve the checkout page.** The checkout page is HTML with a script, and the host's callback runner
-  currently refuses a raw reply whose media type is markup. The plugin answers `text/html`; until the host allows that
-  for this route, or serves the step page itself, the browser step cannot open. The host also has to accept
-  `PaymentSessionKind.BrowserStep` and call `CompleteAsync`, which the host source does not do yet.
 - The checkout page is served from the origin of the return address the host gives, at
   `/api/plugins/braintree/callback/checkout`. If the API of the host lives on another origin than its return address,
   the address in `BraintreeRoutes` needs a setting.
 - The host passes the query parameter `payment_method_nonce` through to `CompleteAsync`.
-- The page needs a content security policy that allows the inline script and the origins listed under `externalOrigins`.
+- The page works inside the host's sandbox without the same origin, with the inline script and the origins listed
+  under `externalOrigins` (the Drop-in script, its assets, the API and the client analytics, live and sandbox).
 - The transaction search accepts `orderId: { is: ... }` and finds a transaction shortly after it was made; `Transaction`
   has `orderId` and `refunds { id orderId amount }`; a refund accepts an `orderId`.
 - The legacy codes `91564` (nonce already used) and `91565` (nonce unknown or expired) mean a nonce that cannot be

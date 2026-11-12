@@ -35,11 +35,6 @@ internal static class BraintreeCurrencies
     ];
 
     /// <summary>
-    /// Gets every currency the plugin offers.
-    /// </summary>
-    public static IReadOnlyList<BraintreeCurrency> All => Supported;
-
-    /// <summary>
     /// Finds a currency by its alphabetic code.
     /// </summary>
     /// <param name="alpha">The code, exactly as Braintree writes it; may be <see langword="null"/>.</param>

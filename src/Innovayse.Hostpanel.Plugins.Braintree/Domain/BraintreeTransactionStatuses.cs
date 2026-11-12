@@ -15,7 +15,8 @@ internal static class BraintreeTransactionStatuses
     /// <param name="status">The status of the transaction.</param>
     /// <returns>
     /// Paid for a captured, settling or settled transaction; declined for one that failed for good; pending for one
-    /// that is still moving, merely authorized, or in a status the plugin does not know.
+    /// that is still moving, merely authorized, awaiting a settlement confirmation that can still fail
+    /// (<c>SETTLEMENT_PENDING</c>), or in a status the plugin does not know.
     /// </returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="status"/> is not a defined status.</exception>
     public static BraintreeVerdict VerdictOf(BraintreeTransactionStatus status)
@@ -25,8 +26,7 @@ internal static class BraintreeTransactionStatuses
             BraintreeTransactionStatus.SubmittedForSettlement
                 or BraintreeTransactionStatus.Settling
                 or BraintreeTransactionStatus.Settled
-                or BraintreeTransactionStatus.SettlementConfirmed
-                or BraintreeTransactionStatus.SettlementPending => BraintreeVerdict.Paid,
+                or BraintreeTransactionStatus.SettlementConfirmed => BraintreeVerdict.Paid,
             BraintreeTransactionStatus.ProcessorDeclined
                 or BraintreeTransactionStatus.GatewayRejected
                 or BraintreeTransactionStatus.Failed
@@ -35,6 +35,7 @@ internal static class BraintreeTransactionStatuses
                 or BraintreeTransactionStatus.Voided => BraintreeVerdict.Declined,
             BraintreeTransactionStatus.Authorizing
                 or BraintreeTransactionStatus.Authorized
+                or BraintreeTransactionStatus.SettlementPending
                 or BraintreeTransactionStatus.Unknown => BraintreeVerdict.Pending,
             _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Unknown Braintree status."),
         };

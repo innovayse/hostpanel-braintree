@@ -68,12 +68,20 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
     /// <param name="logger">Structured logger.</param>
     /// <param name="httpClientFactory">Factory for the outbound HTTP client.</param>
     /// <param name="store">The plugin's own store, which the host provides to a plugin that asks for it.</param>
+    /// <exception cref="BraintreeRefusalException">
+    /// The store cannot expire an entry or set one only if absent.
+    /// </exception>
     public BraintreePaymentGateway(
         IConfiguration configuration,
         ILogger<BraintreePaymentGateway> logger,
         IHttpClientFactory httpClientFactory,
         IPluginStore store)
-        : this(configuration, logger, httpClientFactory.CreateClient(PluginId), store, TimeProvider.System)
+        : this(
+            configuration,
+            logger,
+            httpClientFactory.CreateClient(PluginId),
+            RequireAdvanced(store),
+            TimeProvider.System)
     {
     }
 
@@ -84,13 +92,13 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
     /// <param name="configuration">Composed configuration carrying the integration settings.</param>
     /// <param name="logger">Structured logger.</param>
     /// <param name="httpClient">HTTP client used for Braintree calls.</param>
-    /// <param name="store">The plugin's own store.</param>
+    /// <param name="store">The plugin's own store, of the kind that can expire an entry and claim a key.</param>
     /// <param name="clock">The clock the deadline of every call runs on.</param>
     internal BraintreePaymentGateway(
         IConfiguration configuration,
         ILogger<BraintreePaymentGateway> logger,
         HttpClient httpClient,
-        IPluginStore store,
+        IPluginStoreAdvanced store,
         TimeProvider clock)
         : base(PluginId, configuration, logger)
     {
@@ -140,9 +148,11 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
 
     /// <inheritdoc/>
     /// <remarks>
-    /// Idempotent. A transaction that already carries the reference is answered as it is, and nothing is charged. A
-    /// nonce can be charged once, so a second request that races the first is refused by Braintree for the nonce, and
-    /// then answers the transaction the first one made.
+    /// Idempotent. A transaction that already carries the reference is answered as it is, and nothing is charged.
+    /// The charge is made under a short claim on the reference, so two concurrent returns of one payment, with two
+    /// nonces, never charge twice: the one that does not get the claim answers pending and the status read decides.
+    /// The transaction a charge made must carry the amount and the currency the plugin kept, or the payment stays
+    /// pending with a warning and is never reported as paid.
     /// </remarks>
     /// <exception cref="ArgumentException">The gateway order id is not a reference this plugin made.</exception>
     /// <exception cref="BraintreeApiException">Braintree refused the call or could not be reached.</exception>
@@ -168,7 +178,7 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
         }
 
         var order = await _orders.FindAsync(gatewayOrderId, ct);
-        if (order is null)
+        if (order is null || !await _orders.TryClaimAsync(gatewayOrderId, ct))
         {
             return NotCharged();
         }
@@ -176,9 +186,23 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
         var currency = BraintreeCurrencies.FromAlpha(order.Currency)
             ?? throw new BraintreeRefusalException(
                 BraintreeFailureKind.UnsupportedCurrency, "Braintree: the payment was made in a currency not offered.");
-        var status = await ChargeAsync(api, nonce, gatewayOrderId, order, currency, ct);
-        await _orders.RemoveAsync(gatewayOrderId, ct);
-        return status;
+        try
+        {
+            // A call that finished between the first look and the claim has already made the transaction.
+            var made = await api.FindTransactionAsync(gatewayOrderId, ct);
+            if (made is not null)
+            {
+                return BraintreeTransactionStatusMapper.Map(made, gatewayOrderId, _logger);
+            }
+
+            var status = await ChargeAsync(api, nonce, gatewayOrderId, order, currency, ct);
+            await _orders.RemoveAsync(gatewayOrderId, ct);
+            return status;
+        }
+        finally
+        {
+            await _orders.ReleaseClaimAsync(gatewayOrderId, CancellationToken.None);
+        }
     }
 
     /// <inheritdoc/>
@@ -208,8 +232,8 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
     /// <remarks>
     /// The host's <see cref="RefundInstruction.RefundId"/> is kept at Braintree as the order id of the refund, and a
     /// retry looks for a refund of the transaction that carries it before it sends anything, so a refund that
-    /// reached Braintree is answered again and never sent twice. A refund of the same amount that the host recorded
-    /// under another id, and Braintree already holds, is also answered and not repeated.
+    /// reached Braintree is answered again and never sent twice. Only that id decides: the amounts already refunded
+    /// only bound the total.
     /// </remarks>
     /// <exception cref="ArgumentException">The refund id cannot be kept at Braintree.</exception>
     public async Task<string> RefundAsync(RefundInstruction instruction, CancellationToken ct)
@@ -301,19 +325,56 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
         try
         {
             var transaction = await api.ChargeAsync(nonce, reference, order.AmountMinor, currency, ct);
-            return BraintreeTransactionStatusMapper.Map(transaction, reference, _logger);
+            return RequireOrderMatch(
+                BraintreeTransactionStatusMapper.Map(transaction, reference, _logger), order, currency);
         }
         catch (BraintreeApiException ex)
             when (ex.Kind == BraintreeFailureKind.Rejected && BraintreeErrorCodes.IsNonceRefusal(ex.ErrorCode))
         {
             _logger.LogInformation("Braintree refused the payment method nonce: error code {ErrorCode}", ex.ErrorCode);
 
-            // A second request that raced the first one used the nonce up; the first one's transaction is the answer.
+            // A refused nonce says nothing about money that an earlier attempt may have moved, and the search can lag,
+            // so the payment is not declined here: it stays pending and the status read decides.
             var made = await api.FindTransactionAsync(reference, ct);
             return made is null
-                ? new GatewayPaymentStatus(GatewayPaymentState.Declined, null, BraintreeWire.NonceRefusedWord)
+                ? new GatewayPaymentStatus(GatewayPaymentState.Pending, null, BraintreeWire.NonceRefusedWord)
                 : BraintreeTransactionStatusMapper.Map(made, reference, _logger);
         }
+    }
+
+    /// <summary>
+    /// Keeps a payment from being reported as paid when the transaction the charge made is not for what the plugin
+    /// kept.
+    /// </summary>
+    /// <param name="status">The mapped status of the transaction.</param>
+    /// <param name="order">The payment as it was created.</param>
+    /// <param name="currency">The currency of the payment.</param>
+    /// <returns>The status as it is, or a pending one when it is paid for another amount or currency.</returns>
+    private GatewayPaymentStatus RequireOrderMatch(
+        GatewayPaymentStatus status, BraintreePendingOrder order, BraintreeCurrency currency)
+    {
+        if (status.State != GatewayPaymentState.Paid
+            || (status.AmountMinor == order.AmountMinor && status.Currency == currency.Numeric))
+        {
+            return status;
+        }
+
+        _logger.LogWarning("Braintree charged an amount or currency other than the one kept, so it is not paid");
+        return new GatewayPaymentStatus(GatewayPaymentState.Pending, null, status.RawStatus);
+    }
+
+    /// <summary>
+    /// Takes the store the host gave as the kind the plugin needs.
+    /// </summary>
+    /// <param name="store">The store.</param>
+    /// <returns>The same store, as the advanced kind.</returns>
+    /// <exception cref="BraintreeRefusalException">The store is not the advanced kind.</exception>
+    private static IPluginStoreAdvanced RequireAdvanced(IPluginStore store)
+    {
+        return store as IPluginStoreAdvanced
+            ?? throw new BraintreeRefusalException(
+                BraintreeFailureKind.StoreNotSupported,
+                "Braintree: the plugin store cannot claim a key, which the plugin needs to charge a payment once.");
     }
 
     /// <summary>
@@ -374,12 +435,6 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
             }
 
             refunded += madeAmount;
-        }
-
-        if (refunded > 0 && refunded >= alreadyRefundedMinor + amountMinor)
-        {
-            return transaction.Refunds[^1].Id ?? throw new BraintreeApiException(
-                BraintreeOperation.RefundTransaction, BraintreeFailureKind.UnreadableAnswer);
         }
 
         RequireRefundable(transaction, Math.Max(refunded, alreadyRefundedMinor) + amountMinor, charged);

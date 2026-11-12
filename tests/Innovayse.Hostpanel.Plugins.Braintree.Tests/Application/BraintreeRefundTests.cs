@@ -75,20 +75,23 @@ public sealed class BraintreeRefundTests
     }
 
     /// <summary>
-    /// A refund Braintree holds under another id that already covers the host's record is the same refund, not a
-    /// second one.
+    /// A refund Braintree holds under another id is not this refund: only the refund id decides, so it is sent.
     /// </summary>
     [Fact]
-    public async Task Refund_TotalAlreadyCoversTheHostsRecord_AnswersTheEarlierRefundAndSendsNothing()
+    public async Task Refund_AnotherRefundOfTheSameAmountUnderAnotherId_IsStillSent()
     {
         var (harness, reference) = await StartAsync(
             "SETTLED", BraintreeSamples.Refund("refund-0007", "an-older-id", "4.00"));
+        harness.Handler.Reply(
+            BraintreeSamples.RefundTransaction,
+            HttpStatusCode.OK,
+            BraintreeSamples.Refunded(BraintreeSamples.Refund("refund-0008", RefundId, "4.00")));
 
         var id = await harness.Gateway.RefundAsync(
             new RefundInstruction(reference, 400, RefundId, 0), CancellationToken.None);
 
-        Assert.Equal("refund-0007", id);
-        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.RefundTransaction));
+        Assert.Equal("refund-0008", id);
+        Assert.Equal(1, harness.Handler.Count(BraintreeSamples.RefundTransaction));
     }
 
     /// <summary>

@@ -125,4 +125,9 @@ internal enum BraintreeFailureKind
     /// Braintree reported an error of a class its documentation does not list, so the outcome is unknown.
     /// </summary>
     UnknownError = 24,
+
+    /// <summary>
+    /// The store the host gave the plugin cannot make the claim that keeps two charges of one payment apart.
+    /// </summary>
+    StoreNotSupported = 25,
 }

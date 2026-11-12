@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Hostpanel.Sdk.Plugins.Enums;
+using Innovayse.Hostpanel.Plugins.Braintree.Application;
 using Innovayse.Hostpanel.Plugins.Braintree.Domain;
 using Innovayse.Hostpanel.Plugins.Braintree.Domain.Enums;
 using Innovayse.Hostpanel.Plugins.Braintree.Domain.Exceptions;
@@ -175,13 +176,14 @@ public sealed class BraintreeCompleteTests
     }
 
     /// <summary>
-    /// A nonce Braintree documents as already used or expired is the payer's payment failing.
+    /// A nonce Braintree documents as already used or expired says nothing about money an earlier attempt may have
+    /// moved, so with no transaction to be found the payment stays pending and is not declined.
     /// </summary>
     /// <param name="code">The documented code.</param>
     [Theory]
     [InlineData(BraintreeErrorCodes.NonceAlreadyUsed)]
     [InlineData(BraintreeErrorCodes.NonceUnknownOrExpired)]
-    public async Task Complete_DocumentedNonceRefusal_ReportsDeclined(string code)
+    public async Task Complete_DocumentedNonceRefusal_StaysPendingNotDeclined(string code)
     {
         var harness = new GatewayHarness();
         var reference = (await harness.CreatePaymentAsync()).GatewayOrderId;
@@ -191,7 +193,7 @@ public sealed class BraintreeCompleteTests
 
         var status = await harness.Gateway.CompleteAsync(reference, WithNonce, CancellationToken.None);
 
-        Assert.Equal(GatewayPaymentState.Declined, status.State);
+        Assert.Equal(GatewayPaymentState.Pending, status.State);
         Assert.Equal(BraintreeWire.NonceRefusedWord, status.RawStatus);
     }
 
@@ -203,6 +205,7 @@ public sealed class BraintreeCompleteTests
     {
         var harness = new GatewayHarness();
         var reference = (await harness.CreatePaymentAsync()).GatewayOrderId;
+        harness.Handler.Reply(BraintreeSamples.FindTransaction, HttpStatusCode.OK, BraintreeSamples.Search());
         harness.Handler.Reply(BraintreeSamples.FindTransaction, HttpStatusCode.OK, BraintreeSamples.Search());
         harness.Handler.Reply(
             BraintreeSamples.FindTransaction,
@@ -216,6 +219,68 @@ public sealed class BraintreeCompleteTests
         var status = await harness.Gateway.CompleteAsync(reference, WithNonce, CancellationToken.None);
 
         Assert.Equal(GatewayPaymentState.Paid, status.State);
+    }
+
+    /// <summary>
+    /// A second return that arrives while a charge of the same payment is under way, with another nonce, never
+    /// charges: it answers pending.
+    /// </summary>
+    [Fact]
+    public async Task Complete_AnotherChargeIsUnderWay_AnswersPendingAndChargesNothing()
+    {
+        var harness = new GatewayHarness();
+        var reference = (await harness.CreatePaymentAsync()).GatewayOrderId;
+        harness.Handler.Reply(BraintreeSamples.FindTransaction, HttpStatusCode.OK, BraintreeSamples.Search());
+        await harness.Store.SetAsync(
+            "claim:" + reference, "1", BraintreePendingOrderStore.ClaimDuration, CancellationToken.None);
+
+        var status = await harness.Gateway.CompleteAsync(reference, WithNonce, CancellationToken.None);
+
+        Assert.Equal(GatewayPaymentState.Pending, status.State);
+        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.ChargePaymentMethod));
+    }
+
+    /// <summary>
+    /// The claim is given up after the charge, and it also expires on its own.
+    /// </summary>
+    [Fact]
+    public async Task Complete_AfterTheCharge_ReleasesTheClaim()
+    {
+        var harness = new GatewayHarness();
+        var reference = (await harness.CreatePaymentAsync()).GatewayOrderId;
+        harness.Handler.Reply(BraintreeSamples.FindTransaction, HttpStatusCode.OK, BraintreeSamples.Search());
+        harness.Handler.Reply(
+            BraintreeSamples.ChargePaymentMethod, HttpStatusCode.OK, BraintreeSamples.Error("INTERNAL"));
+
+        await Assert.ThrowsAsync<BraintreeApiException>(
+            () => harness.Gateway.CompleteAsync(reference, WithNonce, CancellationToken.None));
+
+        Assert.Null(await harness.Store.GetAsync("claim:" + reference, CancellationToken.None));
+    }
+
+    /// <summary>
+    /// A transaction charged for another amount or currency than the one kept is never reported as paid.
+    /// </summary>
+    /// <param name="amount">The amount the transaction carries.</param>
+    /// <param name="currency">The currency the transaction carries.</param>
+    [Theory]
+    [InlineData("11.00", "USD")]
+    [InlineData("10.00", "EUR")]
+    public async Task Complete_ChargedForAnotherAmountOrCurrency_IsPendingWithAWarning(string amount, string currency)
+    {
+        var harness = new GatewayHarness();
+        var reference = (await harness.CreatePaymentAsync(1000)).GatewayOrderId;
+        harness.Handler.Reply(BraintreeSamples.FindTransaction, HttpStatusCode.OK, BraintreeSamples.Search());
+        harness.Handler.Reply(
+            BraintreeSamples.ChargePaymentMethod,
+            HttpStatusCode.OK,
+            BraintreeSamples.Charged(BraintreeSamples.Transaction(reference, "SETTLED", amount, currency)));
+
+        var status = await harness.Gateway.CompleteAsync(reference, WithNonce, CancellationToken.None);
+
+        Assert.Equal(GatewayPaymentState.Pending, status.State);
+        Assert.Null(status.TransactionId);
+        Assert.Contains(harness.Logger.Entries, e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
     }
 
     /// <summary>

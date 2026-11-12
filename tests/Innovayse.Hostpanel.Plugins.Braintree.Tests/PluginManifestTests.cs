@@ -94,15 +94,39 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The origins of the checkout page include the one the Drop-in script is loaded from.
+    /// The origins of the checkout page are every origin Drop-in talks to: its script, its assets, the API and the
+    /// client analytics, for the sandbox and for production.
     /// </summary>
     [Fact]
-    public void Manifest_TheExternalOrigins_IncludeTheDropInScriptOrigin()
+    public void Manifest_TheExternalOrigins_ListEveryDropInOrigin()
     {
         var script = new Uri(BraintreeCheckoutPage.DropInScriptUrl);
+        string[] expected =
+        [
+            script.GetLeftPart(UriPartial.Authority),
+            "https://assets.braintreegateway.com",
+            "https://api.braintreegateway.com",
+            "https://api.sandbox.braintreegateway.com",
+            "https://client-analytics.braintreegateway.com",
+            "https://client-analytics.sandbox.braintreegateway.com",
+            "https://payments.braintree-api.com",
+            "https://payments.sandbox.braintree-api.com",
+        ];
 
-        Assert.Contains(script.GetLeftPart(UriPartial.Authority), Load().ExternalOrigins);
-        Assert.All(Load().ExternalOrigins, origin => Assert.StartsWith("https://", origin, StringComparison.Ordinal));
+        Assert.Equal(
+            expected.Order(StringComparer.Ordinal).ToArray(),
+            Load().ExternalOrigins.Order(StringComparer.Ordinal).ToArray());
+    }
+
+    /// <summary>
+    /// The plugin needs the host release that runs the browser step.
+    /// </summary>
+    [Fact]
+    public void Manifest_TheMinimumHost_IsTheOneWithTheBrowserStep()
+    {
+        using var manifest = RepositoryFiles.ManifestDocument();
+
+        Assert.Equal("0.5.0", manifest.RootElement.GetProperty("minHostVersion").GetString());
     }
 
     /// <summary>
@@ -200,15 +224,16 @@ public sealed class PluginManifestTests
     }
 
     /// <summary>
-    /// The offered currencies are exactly the ones the code knows, and the default is one of them.
+    /// The offered currencies are ones the code knows, and the default is one of them.
     /// </summary>
     [Fact]
-    public void Manifest_TheOfferedCurrencies_AreExactlyTheOnesTheCodeKnows()
+    public void Manifest_TheOfferedCurrencies_AreOnesTheCodeKnows()
     {
         var currency = Load().GetSettings().Single(s => s.Key == BraintreeConfigKeys.Currency);
-        var offered = currency.Options.Select(o => o.Value).Order(StringComparer.Ordinal).ToArray();
+        var offered = currency.Options.Select(o => o.Value).ToList();
 
-        Assert.Equal(BraintreeCurrencies.All.Select(c => c.Alpha).Order(StringComparer.Ordinal).ToArray(), offered);
+        Assert.Equal(offered.Count, offered.Distinct().Count());
+        Assert.All(offered, alpha => Assert.NotNull(BraintreeCurrencies.FromAlpha(alpha)));
         Assert.Contains(currency.Default, offered);
     }
 

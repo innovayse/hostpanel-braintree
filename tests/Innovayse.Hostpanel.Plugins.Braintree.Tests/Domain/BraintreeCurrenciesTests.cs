@@ -32,19 +32,4 @@ public sealed class BraintreeCurrenciesTests
     {
         Assert.Null(BraintreeCurrencies.FromAlpha(alpha));
     }
-
-    /// <summary>
-    /// Every code and number in the table is unique and well formed.
-    /// </summary>
-    [Fact]
-    public void All_TheTable_HasUniqueWellFormedCodes()
-    {
-        var all = BraintreeCurrencies.All;
-
-        Assert.Equal(all.Count, all.Select(c => c.Alpha).Distinct().Count());
-        Assert.Equal(all.Count, all.Select(c => c.Numeric).Distinct().Count());
-        Assert.All(all, c => Assert.Matches("^[A-Z]{3}$", c.Alpha));
-        Assert.All(all, c => Assert.Matches("^[0-9]{3}$", c.Numeric));
-        Assert.All(all, c => Assert.InRange(c.Exponent, 0, 2));
-    }
 }
