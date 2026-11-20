@@ -2,13 +2,13 @@
   "manifestVersion": 2,
   "id": "braintree",
   "name": "Braintree",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Innovayse",
-  "description": "Card payments through Braintree Drop-in, with refunds and a status that is always read from Braintree.",
+  "description": "Card, PayPal and Google Pay payments through Braintree Drop-in with 3-D Secure, refunds and a status that is always read from Braintree.",
   "type": "Payment",
   "category": "Payment Gateways",
   "color": "#003087",
-  "tags": ["payments", "cards", "braintree", "drop-in", "refunds"],
+  "tags": ["payments", "cards", "braintree", "drop-in", "refunds", "3d-secure", "paypal", "google-pay"],
   "icon": "assets/icon.svg",
   "entryPoint": "Innovayse.Hostpanel.Plugins.Braintree.Application.BraintreePaymentGateway",
   "sdkVersion": "1.0",
@@ -33,7 +33,12 @@
     "https://client-analytics.braintreegateway.com",
     "https://client-analytics.sandbox.braintreegateway.com",
     "https://payments.braintree-api.com",
-    "https://payments.sandbox.braintree-api.com"
+    "https://payments.sandbox.braintree-api.com",
+    "https://www.paypal.com",
+    "https://www.paypalobjects.com",
+    "https://checkout.paypal.com",
+    "https://pay.google.com",
+    "https://payments.google.com"
   ],
   "settings": [
     {
@@ -44,8 +49,8 @@
       "default": "sandbox",
       "description": "setting.mode.help",
       "options": [
-        { "value": "sandbox", "label": "Sandbox (no real money)" },
-        { "value": "live", "label": "Live (real money)" }
+        { "value": "sandbox", "label": "setting.mode.sandbox" },
+        { "value": "live", "label": "setting.mode.live" }
       ]
     },
     {
@@ -98,12 +103,60 @@
       "type": "text",
       "required": false,
       "description": "setting.merchantAccountId.help"
+    },
+    {
+      "key": "three_d_secure",
+      "label": "setting.threeDSecure",
+      "type": "boolean",
+      "required": false,
+      "default": "false",
+      "description": "setting.threeDSecure.help"
+    },
+    {
+      "key": "paypal",
+      "label": "setting.paypal",
+      "type": "boolean",
+      "required": false,
+      "default": "false",
+      "description": "setting.paypal.help"
+    },
+    {
+      "key": "google_pay",
+      "label": "setting.googlePay",
+      "type": "boolean",
+      "required": false,
+      "default": "false",
+      "description": "setting.googlePay.help"
+    },
+    {
+      "key": "google_pay_merchant_id",
+      "label": "setting.googlePayMerchantId",
+      "type": "text",
+      "required": false,
+      "description": "setting.googlePayMerchantId.help"
+    },
+    {
+      "key": "device_data",
+      "label": "setting.deviceData",
+      "type": "boolean",
+      "required": false,
+      "default": "false",
+      "description": "setting.deviceData.help"
+    },
+    {
+      "key": "descriptor_name",
+      "label": "setting.descriptorName",
+      "type": "text",
+      "required": false,
+      "description": "setting.descriptorName.help"
     }
   ],
   "locales": {
     "en": {
       "setting.mode": "Mode",
       "setting.mode.help": "Sandbox moves no real money. Keys of the sandbox and of the live account are not interchangeable.",
+      "setting.mode.sandbox": "Sandbox (no real money)",
+      "setting.mode.live": "Live (real money)",
       "setting.currency": "Currency",
       "setting.currency.help": "The currency invoices are charged in. It must be the currency of the merchant account the payments go to.",
       "setting.publicKey": "Public key",
@@ -111,11 +164,28 @@
       "setting.privateKey": "Private key",
       "setting.privateKey.help": "The private key from the same page. It is stored encrypted and never shown again.",
       "setting.merchantAccountId": "Merchant account ID",
-      "setting.merchantAccountId.help": "Optional. The merchant account the payments go to. Leave it empty for the default merchant account."
+      "setting.merchantAccountId.help": "Optional. The merchant account the payments go to. Leave it empty for the default merchant account.",
+      "setting.threeDSecure": "3-D Secure",
+      "setting.threeDSecure.help": "Ask the payer's bank to confirm the card payment. Cards issued in the EU and the UK need it. Turn on 3-D Secure in the Braintree control panel first.",
+      "setting.paypal": "PayPal",
+      "setting.paypal.help": "Offer PayPal on the checkout page. The PayPal account must be linked in the Braintree control panel first.",
+      "setting.googlePay": "Google Pay",
+      "setting.googlePay.help": "Offer Google Pay on the checkout page. Google Pay must be enabled in the Braintree control panel first.",
+      "setting.googlePayMerchantId": "Google Pay merchant ID",
+      "setting.googlePayMerchantId.help": "Optional. The merchant ID Google gave you. Google asks for it in the live environment only.",
+      "setting.deviceData": "Collect device data",
+      "setting.deviceData.help": "Send the payer's device data with the payment to the Braintree fraud tools, which cuts disputes. Turn on the advanced fraud tools in the Braintree control panel first.",
+      "setting.descriptorName": "Statement descriptor",
+      "setting.descriptorName.help": "Optional. What the card statement shows, a company name, a star and a product name, for example COMPANY*HOSTING. Up to 22 characters. Leave it empty for the descriptor of the account.",
+      "checkout.title": "Pay by card",
+      "checkout.pay": "Pay",
+      "checkout.failure": "The card form could not be loaded. Reload the page and try again."
     },
     "ru": {
       "setting.mode": "Режим",
       "setting.mode.help": "Sandbox не двигает реальные деньги. Ключи sandbox и боевого аккаунта не взаимозаменяемы.",
+      "setting.mode.sandbox": "Sandbox (без реальных денег)",
+      "setting.mode.live": "Боевой режим (реальные деньги)",
       "setting.currency": "Валюта",
       "setting.currency.help": "Валюта, в которой выставляются счета. Она должна совпадать с валютой мерчант-аккаунта, на который идут платежи.",
       "setting.publicKey": "Публичный ключ",
@@ -123,11 +193,28 @@
       "setting.privateKey": "Приватный ключ",
       "setting.privateKey.help": "Приватный ключ с той же страницы. Хранится в зашифрованном виде и больше не показывается.",
       "setting.merchantAccountId": "ID мерчант-аккаунта",
-      "setting.merchantAccountId.help": "Необязательно. Мерчант-аккаунт, на который идут платежи. Оставьте пустым для аккаунта по умолчанию."
+      "setting.merchantAccountId.help": "Необязательно. Мерчант-аккаунт, на который идут платежи. Оставьте пустым для аккаунта по умолчанию.",
+      "setting.threeDSecure": "3-D Secure",
+      "setting.threeDSecure.help": "Просить банк плательщика подтвердить платеж картой. Для карт, выпущенных в ЕС и Великобритании, это обязательно. Сначала включите 3-D Secure в панели управления Braintree.",
+      "setting.paypal": "PayPal",
+      "setting.paypal.help": "Показывать PayPal на странице оплаты. Сначала подключите аккаунт PayPal в панели управления Braintree.",
+      "setting.googlePay": "Google Pay",
+      "setting.googlePay.help": "Показывать Google Pay на странице оплаты. Сначала включите Google Pay в панели управления Braintree.",
+      "setting.googlePayMerchantId": "ID мерчанта Google Pay",
+      "setting.googlePayMerchantId.help": "Необязательно. ID мерчанта, который выдал Google. Google требует его только в боевом режиме.",
+      "setting.deviceData": "Собирать данные устройства",
+      "setting.deviceData.help": "Отправлять данные устройства плательщика вместе с платежом в антифрод Braintree, это снижает число споров. Сначала включите расширенный антифрод в панели управления Braintree.",
+      "setting.descriptorName": "Описание платежа в выписке",
+      "setting.descriptorName.help": "Необязательно. Что видно в выписке по карте: название компании, звездочка и название продукта, например COMPANY*HOSTING. До 22 символов. Оставьте пустым, чтобы использовать описание аккаунта.",
+      "checkout.title": "Оплата картой",
+      "checkout.pay": "Оплатить",
+      "checkout.failure": "Не удалось загрузить форму карты. Обновите страницу и повторите."
     },
     "hy": {
       "setting.mode": "Ռեժիմ",
       "setting.mode.help": "Sandbox-ը իրական գումար չի տեղափոխում։ Sandbox-ի և իրական հաշվի բանալիները փոխարինելի չեն։",
+      "setting.mode.sandbox": "Sandbox (առանց իրական գումարի)",
+      "setting.mode.live": "Իրական ռեժիմ (իրական գումար)",
       "setting.currency": "Արժույթ",
       "setting.currency.help": "Արժույթը, որով գանձվում են հաշիվները։ Այն պետք է համընկնի այն merchant հաշվի արժույթին, որին գնում են վճարումները։",
       "setting.publicKey": "Հրապարակային բանալի",
@@ -135,7 +222,22 @@
       "setting.privateKey": "Գաղտնի բանալի",
       "setting.privateKey.help": "Գաղտնի բանալին նույն էջից։ Պահվում է գաղտնագրված և այլևս չի ցուցադրվում։",
       "setting.merchantAccountId": "Merchant հաշվի ID",
-      "setting.merchantAccountId.help": "Ըստ ցանկության։ Merchant հաշիվը, որին գնում են վճարումները։ Թողեք դատարկ՝ լռելյայն հաշվի համար։"
+      "setting.merchantAccountId.help": "Ըստ ցանկության։ Merchant հաշիվը, որին գնում են վճարումները։ Թողեք դատարկ՝ լռելյայն հաշվի համար։",
+      "setting.threeDSecure": "3-D Secure",
+      "setting.threeDSecure.help": "Խնդրել վճարողի բանկին հաստատել քարտային վճարումը։ ԵՄ-ում և Մեծ Բրիտանիայում թողարկված քարտերի համար այն պարտադիր է։ Նախ միացրեք 3-D Secure-ը Braintree-ի կառավարման վահանակում։",
+      "setting.paypal": "PayPal",
+      "setting.paypal.help": "Ցուցադրել PayPal-ը վճարման էջում։ Նախ միացրեք PayPal հաշիվը Braintree-ի կառավարման վահանակում։",
+      "setting.googlePay": "Google Pay",
+      "setting.googlePay.help": "Ցուցադրել Google Pay-ը վճարման էջում։ Նախ միացրեք Google Pay-ը Braintree-ի կառավարման վահանակում։",
+      "setting.googlePayMerchantId": "Google Pay merchant ID",
+      "setting.googlePayMerchantId.help": "Ըստ ցանկության։ Google-ի տրամադրած merchant ID-ն։ Google-ը այն պահանջում է միայն իրական ռեժիմում։",
+      "setting.deviceData": "Հավաքել սարքի տվյալները",
+      "setting.deviceData.help": "Վճարման հետ ուղարկել վճարողի սարքի տվյալները Braintree-ի հակախարդախության գործիքներին, ինչը նվազեցնում է վեճերը։ Նախ միացրեք հակախարդախության ընդլայնված գործիքները Braintree-ի կառավարման վահանակում։",
+      "setting.descriptorName": "Քաղվածքի նկարագրություն",
+      "setting.descriptorName.help": "Ըստ ցանկության։ Ինչ է երևում քարտի քաղվածքում՝ ընկերության անունը, աստղանիշ և ապրանքի անունը, օրինակ COMPANY*HOSTING։ Մինչև 22 նիշ։ Թողեք դատարկ՝ հաշվի նկարագրության համար։",
+      "checkout.title": "Վճարում քարտով",
+      "checkout.pay": "Վճարել",
+      "checkout.failure": "Քարտի ձևը չհաջողվեց բեռնել։ Թարմացրեք էջը և կրկին փորձեք։"
     }
   }
 }

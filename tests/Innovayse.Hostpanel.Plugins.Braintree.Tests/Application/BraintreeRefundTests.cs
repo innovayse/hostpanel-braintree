@@ -201,28 +201,95 @@ public sealed class BraintreeRefundTests
     }
 
     /// <summary>
-    /// The overload without a refund id gives every call a new id, because two refunds of one amount are both real.
+    /// The overload without a refund id is refused and sends nothing, because a repeat of it could refund twice.
     /// </summary>
     [Fact]
-    public async Task Refund_WithoutARefundId_UsesAFreshIdEveryCall()
+    public async Task Refund_WithoutARefundId_IsRefusedAndSendsNothing()
     {
         var (harness, reference) = await StartAsync();
+
+        var refusal = await Assert.ThrowsAsync<BraintreeRefusalException>(
+            () => harness.Gateway.RefundAsync(reference, 100, CancellationToken.None));
+
+        Assert.Equal(BraintreeFailureKind.RefundIdRequired, refusal.Kind);
+        Assert.Empty(harness.Handler.Requests.Where(r => r.Operation == BraintreeSamples.RefundTransaction));
+        Assert.Empty(harness.Handler.Requests.Where(r => r.Operation == BraintreeSamples.ReverseTransaction));
+    }
+
+    /// <summary>
+    /// The whole charge of a transaction that has not settled is reversed, which voids it, and the refund call is not
+    /// made.
+    /// </summary>
+    /// <param name="status">The status of the transaction.</param>
+    [Theory]
+    [InlineData("SUBMITTED_FOR_SETTLEMENT")]
+    [InlineData("AUTHORIZED")]
+    [InlineData("SETTLEMENT_PENDING")]
+    public async Task Refund_WholeChargeNotSettled_IsReversed(string status)
+    {
+        var (harness, reference) = await StartAsync(status);
         harness.Handler.Reply(
-            BraintreeSamples.RefundTransaction,
-            HttpStatusCode.OK,
-            BraintreeSamples.Error("INTERNAL"));
+            BraintreeSamples.ReverseTransaction, HttpStatusCode.OK, BraintreeSamples.Reversed("tx-0001"));
 
-        await Assert.ThrowsAsync<BraintreeApiException>(
-            () => harness.Gateway.RefundAsync(reference, 100, CancellationToken.None));
-        await Assert.ThrowsAsync<BraintreeApiException>(
-            () => harness.Gateway.RefundAsync(reference, 100, CancellationToken.None));
+        var id = await harness.Gateway.RefundAsync(
+            new RefundInstruction(reference, 1000, RefundId, 0), CancellationToken.None);
 
-        var ids = harness.Handler.Requests
-            .Where(r => r.Operation == BraintreeSamples.RefundTransaction)
-            .Select(r => JsonDocument.Parse(r.Body).RootElement
-                .GetProperty("variables").GetProperty("input").GetProperty("refund").GetProperty("orderId").GetString())
-            .ToList();
-        Assert.Equal(2, ids.Distinct().Count());
+        Assert.Equal("tx-0001", id);
+        var sent = harness.Handler.Requests.Single(r => r.Operation == BraintreeSamples.ReverseTransaction);
+        using var body = JsonDocument.Parse(sent.Body);
+        Assert.Equal(
+            "tx-0001",
+            body.RootElement.GetProperty("variables").GetProperty("input").GetProperty("transactionId").GetString());
+        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.RefundTransaction));
+    }
+
+    /// <summary>
+    /// A part of the charge of a transaction that has not settled is not reversed: a void takes all or nothing.
+    /// </summary>
+    [Fact]
+    public async Task Refund_PartOfAChargeNotSettled_IsRefusedAndReversesNothing()
+    {
+        var (harness, reference) = await StartAsync("SUBMITTED_FOR_SETTLEMENT");
+
+        var refusal = await Assert.ThrowsAsync<BraintreeRefusalException>(
+            () => harness.Gateway.RefundAsync(
+                new RefundInstruction(reference, 999, RefundId, 0), CancellationToken.None));
+
+        Assert.Equal(BraintreeFailureKind.TransactionNotSettled, refusal.Kind);
+        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.ReverseTransaction));
+    }
+
+    /// <summary>
+    /// A retry after the reversal reached Braintree finds the transaction voided and answers it without a second call.
+    /// </summary>
+    [Fact]
+    public async Task Refund_RetryOfAReversalBraintreeHolds_AnswersTheTransactionAndSendsNothing()
+    {
+        var (harness, reference) = await StartAsync("VOIDED");
+
+        var id = await harness.Gateway.RefundAsync(
+            new RefundInstruction(reference, 1000, RefundId, 0), CancellationToken.None);
+
+        Assert.Equal("tx-0001", id);
+        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.ReverseTransaction));
+        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.RefundTransaction));
+    }
+
+    /// <summary>
+    /// A reversal Braintree answers without a transaction is a typed failure and is never reported as done.
+    /// </summary>
+    [Fact]
+    public async Task Refund_ReversalWithoutATransaction_IsATypedFailure()
+    {
+        var (harness, reference) = await StartAsync("SUBMITTED_FOR_SETTLEMENT");
+        harness.Handler.Reply(
+            BraintreeSamples.ReverseTransaction, HttpStatusCode.OK, BraintreeSamples.NotReversed());
+
+        var failure = await Assert.ThrowsAsync<BraintreeApiException>(
+            () => harness.Gateway.RefundAsync(
+                new RefundInstruction(reference, 1000, RefundId, 0), CancellationToken.None));
+
+        Assert.Equal(BraintreeFailureKind.ReversalNotAccepted, failure.Kind);
     }
 
     /// <summary>

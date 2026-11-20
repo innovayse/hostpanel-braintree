@@ -16,11 +16,17 @@ public sealed class BraintreeCheckoutPageTests
     /// <param name="token">The client token.</param>
     /// <param name="returnUrl">The return address.</param>
     /// <param name="language">The language.</param>
+    /// <param name="options">The Drop-in options.</param>
+    /// <param name="loadGooglePay">Whether the page loads the Google Pay script.</param>
     /// <returns>The page text.</returns>
     private static string Render(
-        string token = "tok", string returnUrl = "https://panel.example.com/r", string language = "en")
+        string token = "tok",
+        string returnUrl = "https://panel.example.com/r",
+        string language = "en",
+        string options = "{}",
+        bool loadGooglePay = false)
     {
-        var view = new BraintreeCheckoutView(token, returnUrl, language);
+        var view = new BraintreeCheckoutView(token, returnUrl, language, options, loadGooglePay);
         return Encoding.UTF8.GetString(new BraintreeCheckoutPage().Render(view));
     }
 
@@ -33,9 +39,43 @@ public sealed class BraintreeCheckoutPageTests
         var page = Render();
 
         Assert.Contains(
-            "<script src=\"" + BraintreeCheckoutPage.DropInScriptUrl + "\"></script>", page, StringComparison.Ordinal);
+            "<script src=\"" + BraintreeDropIn.ScriptUrl + "\"></script>", page, StringComparison.Ordinal);
         Assert.Contains("data-parameter=\"" + BraintreeNonces.ParameterName + "\"", page, StringComparison.Ordinal);
+        Assert.Contains(
+            "data-device-parameter=\"" + BraintreeDeviceData.ParameterName + "\"", page, StringComparison.Ordinal);
         Assert.StartsWith("<!doctype html>", page, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The Drop-in options travel as an encoded attribute, so a value in them cannot break out of it.
+    /// </summary>
+    [Fact]
+    public void Render_TheDropInOptions_AreAnEncodedAttribute()
+    {
+        var page = Render(options: "{\"locale\":\"en_US\"}");
+
+        Assert.Contains(
+            "data-options=\"{&quot;locale&quot;:&quot;en_US&quot;}\"", page, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The Google Pay script is loaded, before Drop-in, only when the view asks for it.
+    /// </summary>
+    /// <param name="loadGooglePay">Whether the view asks for the script.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Render_GooglePay_LoadsItsScriptOnlyWhenAsked(bool loadGooglePay)
+    {
+        var page = Render(loadGooglePay: loadGooglePay);
+
+        Assert.Equal(loadGooglePay, page.Contains(BraintreeDropIn.GooglePayScriptUrl, StringComparison.Ordinal));
+        if (loadGooglePay)
+        {
+            Assert.True(
+                page.IndexOf(BraintreeDropIn.GooglePayScriptUrl, StringComparison.Ordinal)
+                < page.IndexOf(BraintreeDropIn.ScriptUrl, StringComparison.Ordinal));
+        }
     }
 
     /// <summary>

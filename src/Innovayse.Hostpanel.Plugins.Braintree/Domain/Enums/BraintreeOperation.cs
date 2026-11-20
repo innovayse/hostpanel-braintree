@@ -24,4 +24,14 @@ internal enum BraintreeOperation
     /// Refunds a settled transaction.
     /// </summary>
     RefundTransaction = 4,
+
+    /// <summary>
+    /// Reverses a transaction that has not settled, which voids it.
+    /// </summary>
+    ReverseTransaction = 5,
+
+    /// <summary>
+    /// Asks Braintree whether the keys and the environment work.
+    /// </summary>
+    Ping = 6,
 }

@@ -29,6 +29,16 @@ internal static class BraintreeSamples
     public const string RefundTransaction = "RefundTransaction";
 
     /// <summary>
+    /// The GraphQL operation name of a reversal.
+    /// </summary>
+    public const string ReverseTransaction = "ReverseTransaction";
+
+    /// <summary>
+    /// The GraphQL operation name of a ping.
+    /// </summary>
+    public const string Ping = "Ping";
+
+    /// <summary>
     /// The payment method nonce the tests return from the browser. It cannot work anywhere.
     /// </summary>
     public const string Nonce = "fake-valid-nonce-0001";
@@ -100,6 +110,35 @@ internal static class BraintreeSamples
     public static string Refunded(object refund)
     {
         return Json(new { data = new { refundTransaction = new { refund } } });
+    }
+
+    /// <summary>
+    /// Builds the answer of a reversal.
+    /// </summary>
+    /// <param name="id">The id of the transaction that was reversed.</param>
+    /// <returns>The JSON body.</returns>
+    public static string Reversed(string id)
+    {
+        return Json(new { data = new { reverseTransaction = new { reversal = new { id, status = "VOIDED" } } } });
+    }
+
+    /// <summary>
+    /// Builds the answer of a reversal that holds no transaction.
+    /// </summary>
+    /// <returns>The JSON body.</returns>
+    public static string NotReversed()
+    {
+        return Json(new { data = new { reverseTransaction = new { reversal = (object?)null } } });
+    }
+
+    /// <summary>
+    /// Builds the answer of a ping.
+    /// </summary>
+    /// <param name="answer">The text the query answers.</param>
+    /// <returns>The JSON body.</returns>
+    public static string Pinged(string answer = "pong")
+    {
+        return Json(new { data = new { ping = answer } });
     }
 
     /// <summary>

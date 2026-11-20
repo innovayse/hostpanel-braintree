@@ -4,7 +4,6 @@ using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
 using Hostpanel.Sdk.Plugins.Store;
 using Innovayse.Hostpanel.Plugins.Braintree.Domain;
-using Innovayse.Hostpanel.Plugins.Braintree.Infrastructure;
 using Innovayse.Hostpanel.Plugins.Braintree.Tests.Support;
 
 namespace Innovayse.Hostpanel.Plugins.Braintree.Tests.Application;
@@ -69,7 +68,7 @@ public sealed class BraintreeCheckoutEndpointTests
         Assert.Contains("data-token=\"tok-123\"", page, StringComparison.Ordinal);
         Assert.Contains(
             "data-return=\"" + WebUtility.HtmlEncode(GatewayHarness.ReturnUrl) + "\"", page, StringComparison.Ordinal);
-        Assert.Contains(BraintreeCheckoutPage.DropInScriptUrl, page, StringComparison.Ordinal);
+        Assert.Contains(BraintreeDropIn.ScriptUrl, page, StringComparison.Ordinal);
         Assert.Equal(1, harness.Handler.Count(BraintreeSamples.CreateClientToken));
         Assert.Equal(0, harness.Handler.Count(BraintreeSamples.ChargePaymentMethod));
     }
