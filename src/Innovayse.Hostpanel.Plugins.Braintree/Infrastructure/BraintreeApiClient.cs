@@ -39,6 +39,11 @@ internal sealed class BraintreeApiClient : IBraintreeApi
     private const string VersionHeader = "Braintree-Version";
 
     /// <summary>
+    /// What the ping query answers when the keys and the environment work.
+    /// </summary>
+    private const string PingAnswer = "pong";
+
+    /// <summary>
     /// The longest one call may take, for the answer to arrive and again for its body to be read.
     /// </summary>
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
@@ -104,10 +109,15 @@ internal sealed class BraintreeApiClient : IBraintreeApi
 
     /// <inheritdoc/>
     public async Task<BraintreeTransaction> ChargeAsync(
-        string nonce, string reference, long amountMinor, BraintreeCurrency currency, CancellationToken ct)
+        string nonce,
+        string reference,
+        long amountMinor,
+        BraintreeCurrency currency,
+        string? deviceData,
+        CancellationToken ct)
     {
         var request = BraintreeRequests.ChargePaymentMethod(
-            nonce, reference, amountMinor, currency, _options.MerchantAccountId);
+            nonce, reference, amountMinor, currency, _options.MerchantAccountId, _options.DescriptorName, deviceData);
         var data = await SendAsync(BraintreeOperation.ChargePaymentMethod, request, ct);
         return data.ChargePaymentMethod?.Transaction is { } transaction
             ? BraintreeWireMapper.ToDomain(transaction)
@@ -145,6 +155,27 @@ internal sealed class BraintreeApiClient : IBraintreeApi
             ? BraintreeWireMapper.ToDomain(refund)
             : throw new BraintreeApiException(
                 BraintreeOperation.RefundTransaction, BraintreeFailureKind.RefundNotAccepted);
+    }
+
+    /// <inheritdoc/>
+    public async Task<string> ReverseAsync(string transactionId, CancellationToken ct)
+    {
+        var data = await SendAsync(
+            BraintreeOperation.ReverseTransaction, BraintreeRequests.ReverseTransaction(transactionId), ct);
+        return data.ReverseTransaction?.Reversal?.Id is { Length: > 0 } id
+            ? id
+            : throw new BraintreeApiException(
+                BraintreeOperation.ReverseTransaction, BraintreeFailureKind.ReversalNotAccepted);
+    }
+
+    /// <inheritdoc/>
+    public async Task PingAsync(CancellationToken ct)
+    {
+        var data = await SendAsync(BraintreeOperation.Ping, BraintreeRequests.Ping(), ct);
+        if (!string.Equals(data.Ping, PingAnswer, StringComparison.Ordinal))
+        {
+            throw new BraintreeApiException(BraintreeOperation.Ping, BraintreeFailureKind.UnreadableAnswer);
+        }
     }
 
     /// <summary>

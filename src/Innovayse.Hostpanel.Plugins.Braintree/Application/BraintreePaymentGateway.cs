@@ -1,6 +1,7 @@
 using Hostpanel.Sdk.Base;
 using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Lifecycle;
 using Hostpanel.Sdk.Plugins.Payment;
 using Hostpanel.Sdk.Plugins.Store;
 using Innovayse.Hostpanel.Plugins.Braintree.Application.Interfaces;
@@ -20,11 +21,14 @@ namespace Innovayse.Hostpanel.Plugins.Braintree.Application;
 /// method nonce back to <see cref="CompleteAsync"/>, which charges it once. The status is always read from Braintree,
 /// by the reference the plugin kept on the transaction, and a payment is paid only when that transaction carries the
 /// reference, an id, an amount and a currency. A refund carries the host's refund id to Braintree as its order id and
-/// looks for it first, so a repeated refund is never sent twice. The plugin uses no webhook: the charge is
+/// looks for it first, so a repeated refund is never sent twice; the whole charge of a transaction that has not
+/// settled is reversed instead, which voids it. A payment that waits for its payer can be cancelled, and the check
+/// behind the Test Connection button pings Braintree with the keys. The plugin uses no webhook: the charge is
 /// synchronous and every state is read on request. Configured from the admin Integrations page through the
 /// <c>integration:braintree:*</c> settings.
 /// </summary>
-public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturnPlugin, IPluginEndpoints
+public sealed class BraintreePaymentGateway
+    : PaymentGatewayBase, IPaymentReturnPlugin, IPaymentCancelPlugin, IPluginEndpoints, IPluginStatus
 {
     /// <summary>
     /// The plugin id as declared in plugin.json.
@@ -35,11 +39,6 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
     /// The currency used until an administrator picks another.
     /// </summary>
     private const string DefaultCurrency = "USD";
-
-    /// <summary>
-    /// The start of the id of a refund made through the overload that carries no refund id.
-    /// </summary>
-    private const string AnonymousRefundPrefix = "refund-";
 
     /// <summary>
     /// Structured logger, also passed through to the API client.
@@ -183,6 +182,12 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
             return NotCharged();
         }
 
+        // Device data is a hint for the fraud tools: one of an unexpected shape is dropped and the charge goes on.
+        var deviceData = returnParameters.TryGetValue(BraintreeDeviceData.ParameterName, out var collected)
+            && BraintreeDeviceData.IsWellFormed(collected)
+                ? collected
+                : null;
+
         var currency = BraintreeCurrencies.FromAlpha(order.Currency)
             ?? throw new BraintreeRefusalException(
                 BraintreeFailureKind.UnsupportedCurrency, "Braintree: the payment was made in a currency not offered.");
@@ -195,7 +200,7 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
                 return BraintreeTransactionStatusMapper.Map(made, gatewayOrderId, _logger);
             }
 
-            var status = await ChargeAsync(api, nonce, gatewayOrderId, order, currency, ct);
+            var status = await ChargeAsync(api, nonce, deviceData, gatewayOrderId, order, currency, ct);
             await _orders.RemoveAsync(gatewayOrderId, ct);
             return status;
         }
@@ -219,13 +224,19 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
 
     /// <inheritdoc/>
     /// <remarks>
-    /// This overload carries no refund id, so every call is a new refund. The host calls
-    /// <see cref="RefundAsync(RefundInstruction, CancellationToken)"/> instead.
+    /// This overload carries no refund id, so a repeat of it could not be told from a second refund and could move the
+    /// money twice. It is refused; the host calls <see cref="RefundAsync(RefundInstruction, CancellationToken)"/>.
     /// </remarks>
-    public async Task<string> RefundAsync(string gatewayOrderId, long amountMinor, CancellationToken ct)
+    /// <returns>
+    /// Always a faulted task holding a <see cref="BraintreeRefusalException"/>: a refund needs the id that makes it safe
+    /// to repeat. The refusal is not thrown on the calling thread, so a caller that awaits sees it like any other failure.
+    /// </returns>
+    public Task<string> RefundAsync(string gatewayOrderId, long amountMinor, CancellationToken ct)
     {
-        var refundId = AnonymousRefundPrefix + BraintreeOrderReferences.NewSuffix();
-        return await RefundCoreAsync(gatewayOrderId, amountMinor, refundId, 0, ct);
+        return Task.FromException<string>(
+            new BraintreeRefusalException(
+                BraintreeFailureKind.RefundIdRequired,
+                "Braintree: a refund needs the refund id of the host, so it can be repeated safely."));
     }
 
     /// <inheritdoc/>
@@ -261,8 +272,85 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
         ArgumentNullException.ThrowIfNull(call);
 
         // The settings are read per call, since the administrator may change them while the plugin is loaded.
-        var endpoint = new BraintreeCheckoutEndpoint(CreateClient(), _orders, new BraintreeCheckoutPage());
+        var endpoint = new BraintreeCheckoutEndpoint(
+            CreateClient(), _orders, new BraintreeCheckoutPage(), ReadFeatures());
         return await endpoint.HandleAsync(call, ct);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Takes the payment off the checkout page, so an invoice that was cancelled cannot still be paid on an old page
+    /// within the day the plugin keeps it. A payment that already has a transaction, or that is being charged right
+    /// now, cannot be cancelled: a refund is the way back. A repeat answers
+    /// <see cref="PaymentCancelOutcome.AlreadyCancelled"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The gateway order id is not a reference this plugin made.</exception>
+    /// <exception cref="BraintreeApiException">Braintree refused the call or could not be reached.</exception>
+    public async Task<PaymentCancelResult> CancelPaymentAsync(string gatewayOrderId, CancellationToken ct)
+    {
+        RequireReference(gatewayOrderId);
+
+        // The claim is the one a charge takes, so a payment that is being charged is not taken off the page under it.
+        if (!await _orders.TryClaimAsync(gatewayOrderId, ct))
+        {
+            return new PaymentCancelResult(PaymentCancelOutcome.NotCancellable, null);
+        }
+
+        try
+        {
+            if (await _orders.FindAsync(gatewayOrderId, ct) is not null)
+            {
+                await _orders.RemoveAsync(gatewayOrderId, ct);
+                return new PaymentCancelResult(PaymentCancelOutcome.Cancelled, null);
+            }
+
+            // No waiting payment: it was cancelled, it expired, or it was charged.
+            var transaction = await CreateClient().FindTransactionAsync(gatewayOrderId, ct);
+            return transaction is null
+                ? new PaymentCancelResult(PaymentCancelOutcome.AlreadyCancelled, null)
+                : new PaymentCancelResult(PaymentCancelOutcome.NotCancellable, transaction.Id);
+        }
+        finally
+        {
+            await _orders.ReleaseClaimAsync(gatewayOrderId, CancellationToken.None);
+        }
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The check behind the Test Connection button: it pings Braintree with the saved keys, so a wrong key or a key of
+    /// the other environment shows as unavailable. A missing or unusable setting is unavailable too. The detail never
+    /// carries a key or a vendor body.
+    /// </remarks>
+    public async Task<PluginStatusReport> GetStatusAsync(CancellationToken ct)
+    {
+        BraintreeClientOptions options;
+        try
+        {
+            options = ReadOptions();
+        }
+        catch (BraintreeRefusalException ex)
+        {
+            return new PluginStatusReport(PluginHealth.Unavailable, ex.Message);
+        }
+
+        try
+        {
+            await new BraintreeApiClient(_http, options, _logger, _clock).PingAsync(ct);
+        }
+        catch (BraintreeApiException ex)
+            when (ex.Kind is BraintreeFailureKind.Unauthenticated or BraintreeFailureKind.Forbidden)
+        {
+            return new PluginStatusReport(
+                PluginHealth.Unavailable, $"Braintree rejected the keys for the {options.Mode} environment.");
+        }
+        catch (BraintreeApiException ex)
+        {
+            return new PluginStatusReport(PluginHealth.Unavailable, $"Braintree could not be asked: {ex.Message}");
+        }
+
+        return new PluginStatusReport(
+            PluginHealth.Healthy, $"Braintree accepted the keys for the {options.Mode} environment.");
     }
 
     /// <summary>
@@ -309,6 +397,7 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
     /// </summary>
     /// <param name="api">The Braintree port.</param>
     /// <param name="nonce">The payment method nonce.</param>
+    /// <param name="deviceData">The device data for the fraud tools, or <see langword="null"/> for none.</param>
     /// <param name="reference">The reference of the payment.</param>
     /// <param name="order">The payment as it was created.</param>
     /// <param name="currency">The currency of the payment.</param>
@@ -317,6 +406,7 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
     private async Task<GatewayPaymentStatus> ChargeAsync(
         IBraintreeApi api,
         string nonce,
+        string? deviceData,
         string reference,
         BraintreePendingOrder order,
         BraintreeCurrency currency,
@@ -324,7 +414,8 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
     {
         try
         {
-            var transaction = await api.ChargeAsync(nonce, reference, order.AmountMinor, currency, ct);
+            var transaction = await api.ChargeAsync(
+                nonce, reference, order.AmountMinor, currency, deviceData, ct);
             return RequireOrderMatch(
                 BraintreeTransactionStatusMapper.Map(transaction, reference, _logger), order, currency);
         }
@@ -437,7 +528,21 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
             refunded += madeAmount;
         }
 
-        RequireRefundable(transaction, Math.Max(refunded, alreadyRefundedMinor) + amountMinor, charged);
+        var refundedBefore = Math.Max(refunded, alreadyRefundedMinor);
+        var wholeCharge = refundedBefore == 0 && amountMinor == charged;
+        if (wholeCharge && transaction.Status == BraintreeTransactionStatus.Voided)
+        {
+            // A reversal that reached Braintree before its answer was lost: the money is already back.
+            return transaction.Id;
+        }
+
+        if (wholeCharge && BraintreeTransactionStatuses.IsReversible(transaction.Status))
+        {
+            // Nothing has settled, so the charge is voided in full; a part of it cannot be, and waits for settlement.
+            return await api.ReverseAsync(transaction.Id, ct);
+        }
+
+        RequireRefundable(transaction, refundedBefore + amountMinor, charged);
         var refund = await api.RefundAsync(transaction.Id, amountMinor, currency, refundId, ct);
         if (string.IsNullOrEmpty(refund.Id) || !string.Equals(refund.OrderId, refundId, StringComparison.Ordinal))
         {
@@ -494,12 +599,47 @@ public sealed class BraintreePaymentGateway : PaymentGatewayBase, IPaymentReturn
     private BraintreeClientOptions ReadOptions()
     {
         var mode = BraintreeModes.Read(GetConfig(BraintreeConfigKeys.Mode));
-        var merchantAccountId = GetConfig(BraintreeConfigKeys.MerchantAccountId);
         return new BraintreeClientOptions(
             mode,
             RequiredSetting(BraintreeConfigKeys.PublicKey),
             RequiredSetting(BraintreeConfigKeys.PrivateKey),
-            string.IsNullOrWhiteSpace(merchantAccountId) ? null : merchantAccountId);
+            OptionalSetting(BraintreeConfigKeys.MerchantAccountId),
+            OptionalSetting(BraintreeConfigKeys.DescriptorName));
+    }
+
+    /// <summary>
+    /// Reads what the administrator turned on for the checkout page.
+    /// </summary>
+    /// <returns>The features; every one is off until its setting is <c>true</c>.</returns>
+    private BraintreeCheckoutFeatures ReadFeatures()
+    {
+        return new BraintreeCheckoutFeatures(
+            IsOn(BraintreeConfigKeys.ThreeDSecure),
+            IsOn(BraintreeConfigKeys.PayPal),
+            IsOn(BraintreeConfigKeys.GooglePay),
+            OptionalSetting(BraintreeConfigKeys.GooglePayMerchantId),
+            IsOn(BraintreeConfigKeys.DeviceData));
+    }
+
+    /// <summary>
+    /// Reads a switch setting.
+    /// </summary>
+    /// <param name="key">The setting key.</param>
+    /// <returns><see langword="true"/> only when the setting is the word <c>true</c>, in any letter case.</returns>
+    private bool IsOn(string key)
+    {
+        return bool.TryParse(GetConfig(key), out var on) && on;
+    }
+
+    /// <summary>
+    /// Reads a setting the plugin can work without.
+    /// </summary>
+    /// <param name="key">The setting key.</param>
+    /// <returns>The value, or <see langword="null"/> while the setting is empty.</returns>
+    private string? OptionalSetting(string key)
+    {
+        var value = GetConfig(key);
+        return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
     /// <summary>

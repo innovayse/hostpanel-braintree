@@ -6,10 +6,11 @@
 [Discord](https://discord.gg/NfqTkyTgD)
 
 A payment gateway plugin for [Hostpanel](https://github.com/innovayse/hostpanel), owned and published by Innovayse.
-Clients pay an invoice by card. The card form is Braintree's own Drop-in, shown on a checkout page the plugin serves, and
-the plugin charges the payment method nonce it produces.
+Clients pay an invoice by card, and by PayPal or Google Pay when those are turned on. The form is Braintree's own
+Drop-in, shown on a checkout page the plugin serves, and the plugin charges the payment method nonce it produces.
 
-- Plugin id: `braintree`, type `Payment`, manifest version 2, capabilities `endpoints` and `paymentReturn`.
+- Plugin id: `braintree`, type `Payment`, manifest version 2, capabilities `endpoints` and `paymentReturn`; it also
+  implements `IPaymentCancelPlugin` and `IPluginStatus`, which the host finds by interface.
 - SDK: `Hostpanel.Sdk` **3.7.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - API: Braintree GraphQL API (`Braintree-Version: 2019-01-01`), authenticated with the public and private key as a Basic
@@ -29,17 +30,24 @@ host also gives the plugin an advanced store; the plugin refuses to start withou
    a browser step: `PaymentSessionKind.BrowserStep` with the address of the checkout page. The gateway order id is the
    reference of the payment: the order number (cut to 64 characters, with characters outside letters, digits, `-` and
    `_` replaced by `-`), a dot and 22 random characters. The random part makes the checkout page of a payment
-   unguessable, so the reference is never logged. Nothing is sent to Braintree at this point.
+   unguessable, so the reference is never logged. Nothing is sent to Braintree at this point. `CancelPaymentAsync`
+   forgets the kept payment, so a cancelled invoice cannot be paid on an old page; it refuses a payment that already has
+   a transaction or is being charged, and a repeat answers `AlreadyCancelled`.
 2. **Checkout page.** `GET /api/plugins/braintree/callback/checkout?order=<reference>` makes a client token for the
    visit and answers the page. Braintree's Drop-in script (a pinned version) mounts the card form. When the payer
-   submits, the browser goes back to the host's return address with `payment_method_nonce=<nonce>` in the query. The
-   route moves no money and decides nothing; an unknown, expired or malformed reference is always the same 404.
+   submits, the browser goes back to the host's return address with `payment_method_nonce=<nonce>` in the query, and
+   `device_data=<text>` when the device data is collected. The options handed to Drop-in (3-D Secure with the invoice
+   amount, PayPal, Google Pay, the data collector and the locale) are built from the settings and the kept payment,
+   written by the JSON serializer into one encoded attribute that the fixed script reads. The texts of the page are the
+   `checkout.*` keys of the `locales` in `plugin.json`, which is embedded in the assembly. The route moves no money and
+   decides nothing; an unknown, expired or malformed reference is always the same 404.
 3. **Complete.** The host calls `CompleteAsync` with the return parameters. It first looks for a transaction that
    already carries the reference and, if there is one, answers its status and charges nothing. Otherwise it takes a
    two minute claim on the reference in the store (`SetIfAbsentAsync`), so two tabs with two nonces never charge twice,
    and the call that does not get the claim answers `Pending`. With the claim it looks once more, then charges the
    nonce with `chargePaymentMethod` for the amount it kept itself, with the reference as the order id. The nonce comes
-   from the payer's browser and is never trusted for an amount or an order. A transaction charged for another amount
+   from the payer's browser and is never trusted for an amount or an order. The charge also carries the descriptor name
+   of the settings and the device data of the payer when there is one of a plausible shape. A transaction charged for another amount
    or currency than the kept one stays `Pending` with a warning. A nonce Braintree documents as unusable (already
    used, unknown or expired) does not decline the payment, because an earlier attempt may have moved the money and the
    search can lag: it answers the transaction if there is one and `Pending` otherwise. Any other failure throws.
@@ -49,8 +57,13 @@ host also gives the plugin an advanced store; the plugin refuses to start withou
    with the invoice.
 5. **Refund.** The host's refund id is kept at Braintree as the order id of the refund. A retry first looks for a refund
    of the transaction that carries that id and answers it, so a refund is never sent twice; only that id decides,
-   and the amounts already refunded only bound the total. A transaction that has not
-   settled is refused with a clear message, because Braintree wants it voided instead, which this plugin does not do.
+   and the amounts already refunded only bound the total. The whole charge of a transaction that has not settled
+   (`AUTHORIZED`, `SUBMITTED_FOR_SETTLEMENT`, `SETTLEMENT_PENDING`) is reversed with `reverseTransaction`, which voids it;
+   a retry that finds the transaction `VOIDED` answers its id. A part of an unsettled charge is refused with a clear
+   message and waits for settlement, because a void takes the whole charge. The overload of `RefundAsync` that carries no
+   refund id is refused, because a repeat of it could not be told from a second refund.
+6. **Test Connection.** `GetStatusAsync` of `IPluginStatus` sends the `ping` query with the saved keys. A refusal of the
+   keys is unavailable, and so is a setting that is missing or unusable; the detail never holds a key or a vendor body.
 
 | Braintree status | Reported to the host |
 |---|---|
@@ -74,6 +87,12 @@ Configured on the Integrations page after installing the plugin.
 | `public_key` | text | yes | The public key of the API keys page of the Braintree control panel. |
 | `private_key` | secret | yes | The private key. Stored encrypted by the host and never logged. |
 | `merchant_account_id` | text | no | The merchant account the payments go to; empty means the default one. |
+| `three_d_secure` | boolean | no | Off by default. Asks Drop-in for a 3-D Secure check with the invoice amount; turn it on in the Braintree control panel first. |
+| `paypal` | boolean | no | Off by default. Offers PayPal in Drop-in (the one time `checkout` flow). |
+| `google_pay` | boolean | no | Off by default. Offers Google Pay in Drop-in and loads the Google Pay script. |
+| `google_pay_merchant_id` | text | no | The Google merchant id; Google asks for it in the live environment only. |
+| `device_data` | boolean | no | Off by default. Collects the payer's device data for the fraud tools and sends it with the charge. |
+| `descriptor_name` | text | no | The statement descriptor name, a company part, a star and a product part, 22 characters at most; empty means the one of the account. |
 
 Failures carry a typed kind and never an inner exception, a key, a nonce, a reference or a response body. A call has a
 30 second deadline for the answer and again for its body, the body is read only up to 256 KiB, and an answer from
@@ -98,10 +117,31 @@ Braintree from this repository, because the tests never reach the network:
 - A sale made with `chargePaymentMethod` is captured at once, so it reports `SUBMITTED_FOR_SETTLEMENT` and later
   settles.
 - An amount is written with exactly the currency's number of decimals (`JPY` with none).
-- The Drop-in script version in `BraintreeCheckoutPage.DropInScriptUrl` is a released one, and the page works without an
-  integrity hash, which Braintree does not publish.
+- The Drop-in script version in `BraintreeDropIn.Version` is a released one, and the page works without an integrity
+  hash, which Braintree does not publish.
+- The Drop-in options `threeDSecure`, `paypal`, `googlePay`, `dataCollector` and `locale` have the shape the
+  documentation of Drop-in 1.x gives, the Google Pay script is needed on the page, and the origins listed for PayPal and
+  Google Pay are all the wallets need.
+- `chargePaymentMethod` accepts `transaction.deviceData` and `transaction.descriptor.name`, and
+  `reverseTransaction` takes `transactionId` and answers the transaction in `reversal`.
+- The `ping` query answers `pong` for keys that work and an authentication error for keys that do not.
+- A transaction in `SETTLEMENT_PENDING` can be voided.
 - The payer's e-mail address and the saved method of a payment are not used: the plugin implements no stored
   credentials.
+
+## Bumping the Drop-in version
+
+The version lives in one constant, `BraintreeDropIn.Version`, which builds the script address the page loads. To move it,
+read the release notes of the new Drop-in version, change the constant, update the pin in `BraintreeDropInTests`, run a
+sandbox payment of every method the settings turn on (card, 3-D Secure, PayPal, Google Pay), and record the move in
+`CHANGELOG.md`. The origin the manifest lists comes from the same constant, so it follows by itself.
+
+## Not covered yet
+
+Stored payment methods (a vault, `createCustomer`, `vaultPaymentMethod` and `IStoredCredentialPlugin`), a merchant
+account per currency (the payment instruction carries no currency), disputes, bank debit and other local methods, the
+nonce as a posted field and the callback base address wait for a sandbox account or for a change of the SDK, and are
+tracked in the plugin's issue.
 
 ## Marketplace listing
 

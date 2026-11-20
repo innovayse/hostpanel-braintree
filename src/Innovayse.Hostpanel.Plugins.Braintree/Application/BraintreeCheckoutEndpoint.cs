@@ -46,16 +46,27 @@ internal sealed class BraintreeCheckoutEndpoint
     private readonly IBraintreeCheckoutPage _page;
 
     /// <summary>
+    /// What the administrator turned on for the page.
+    /// </summary>
+    private readonly BraintreeCheckoutFeatures _features;
+
+    /// <summary>
     /// Initializes the endpoint.
     /// </summary>
     /// <param name="api">The Braintree port, used to make the client token.</param>
     /// <param name="orders">The payments that wait for their payer.</param>
     /// <param name="page">Renders the page.</param>
-    public BraintreeCheckoutEndpoint(IBraintreeApi api, BraintreePendingOrderStore orders, IBraintreeCheckoutPage page)
+    /// <param name="features">What the administrator turned on for the page.</param>
+    public BraintreeCheckoutEndpoint(
+        IBraintreeApi api,
+        BraintreePendingOrderStore orders,
+        IBraintreeCheckoutPage page,
+        BraintreeCheckoutFeatures features)
     {
         _api = api;
         _orders = orders;
         _page = page;
+        _features = features;
     }
 
     /// <summary>
@@ -88,8 +99,17 @@ internal sealed class BraintreeCheckoutEndpoint
             return PluginReply.Problem(NotFoundStatus, OrderNotFoundCode);
         }
 
+        // The currency was checked when the payment was created, so a kept one that no longer reads is a lost payment.
+        var currency = BraintreeCurrencies.FromAlpha(order.Currency);
+        if (currency is null)
+        {
+            return PluginReply.Problem(NotFoundStatus, OrderNotFoundCode);
+        }
+
         var token = await _api.CreateClientTokenAsync(ct);
-        var page = _page.Render(new BraintreeCheckoutView(token, order.ReturnUrl, call.Language));
+        var options = BraintreeDropInOptions.Build(_features, order.AmountMinor, currency, call.Language);
+        var page = _page.Render(
+            new BraintreeCheckoutView(token, order.ReturnUrl, call.Language, options, _features.GooglePay));
         return PluginReply.Raw(200, page, HtmlContentType);
     }
 }

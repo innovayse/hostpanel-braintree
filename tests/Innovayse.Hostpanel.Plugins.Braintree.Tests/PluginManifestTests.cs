@@ -2,12 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Hostpanel.Sdk.Plugins.Endpoints;
 using Hostpanel.Sdk.Plugins.Enums;
+using Hostpanel.Sdk.Plugins.Lifecycle;
 using Hostpanel.Sdk.Plugins.Manifest;
 using Hostpanel.Sdk.Plugins.Payment;
 using Hostpanel.Sdk.Plugins.Store;
 using Innovayse.Hostpanel.Plugins.Braintree.Application;
 using Innovayse.Hostpanel.Plugins.Braintree.Domain;
-using Innovayse.Hostpanel.Plugins.Braintree.Infrastructure;
 using Innovayse.Hostpanel.Plugins.Braintree.Infrastructure.Configuration;
 using Innovayse.Hostpanel.Plugins.Braintree.Tests.Support;
 
@@ -95,12 +95,12 @@ public sealed class PluginManifestTests
 
     /// <summary>
     /// The origins of the checkout page are every origin Drop-in talks to: its script, its assets, the API and the
-    /// client analytics, for the sandbox and for production.
+    /// client analytics, for the sandbox and for production, and the origins of the PayPal and Google Pay wallets.
     /// </summary>
     [Fact]
     public void Manifest_TheExternalOrigins_ListEveryDropInOrigin()
     {
-        var script = new Uri(BraintreeCheckoutPage.DropInScriptUrl);
+        var script = new Uri(BraintreeDropIn.ScriptUrl);
         string[] expected =
         [
             script.GetLeftPart(UriPartial.Authority),
@@ -111,6 +111,11 @@ public sealed class PluginManifestTests
             "https://client-analytics.sandbox.braintreegateway.com",
             "https://payments.braintree-api.com",
             "https://payments.sandbox.braintree-api.com",
+            "https://www.paypal.com",
+            "https://www.paypalobjects.com",
+            "https://checkout.paypal.com",
+            new Uri(BraintreeDropIn.GooglePayScriptUrl).GetLeftPart(UriPartial.Authority),
+            "https://payments.google.com",
         ];
 
         Assert.Equal(
@@ -333,5 +338,76 @@ public sealed class PluginManifestTests
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The switches are boolean settings that are off until turned on, and the text settings are optional.
+    /// </summary>
+    [Fact]
+    public void Manifest_TheFeatureSettings_AreOptionalAndOffByDefault()
+    {
+        var settings = Load().GetSettings().ToDictionary(s => s.Key);
+        string[] switches =
+        [
+            BraintreeConfigKeys.ThreeDSecure,
+            BraintreeConfigKeys.PayPal,
+            BraintreeConfigKeys.GooglePay,
+            BraintreeConfigKeys.DeviceData,
+        ];
+
+        foreach (var key in switches)
+        {
+            Assert.Equal(PluginSettingType.Boolean, settings[key].Type);
+            Assert.False(settings[key].Required);
+            Assert.Equal("false", settings[key].Default);
+        }
+
+        Assert.Equal(PluginSettingType.Text, settings[BraintreeConfigKeys.GooglePayMerchantId].Type);
+        Assert.False(settings[BraintreeConfigKeys.GooglePayMerchantId].Required);
+        Assert.Equal(PluginSettingType.Text, settings[BraintreeConfigKeys.DescriptorName].Type);
+        Assert.False(settings[BraintreeConfigKeys.DescriptorName].Required);
+    }
+
+    /// <summary>
+    /// The labels of the select options are keys of the locales, so a Russian or Armenian administrator reads them in
+    /// their language.
+    /// </summary>
+    [Fact]
+    public void Manifest_TheOptionLabels_AreLocaleKeys()
+    {
+        var manifest = Load();
+
+        var mode = manifest.GetSettings().Single(s => s.Key == BraintreeConfigKeys.Mode);
+        foreach (var option in mode.Options)
+        {
+            foreach (var locale in manifest.Locales.Values)
+            {
+                Assert.Contains(option.Label, locale.Keys);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The three locales hold the texts of the checkout page, which the page reads from the manifest.
+    /// </summary>
+    [Fact]
+    public void Manifest_TheLocales_HoldTheCheckoutPageTexts()
+    {
+        foreach (var texts in Load().Locales.Values)
+        {
+            Assert.Contains("checkout.title", texts.Keys);
+            Assert.Contains("checkout.pay", texts.Keys);
+            Assert.Contains("checkout.failure", texts.Keys);
+        }
+    }
+
+    /// <summary>
+    /// The gateway can be cancelled and asked for its status, which the host finds by the interfaces.
+    /// </summary>
+    [Fact]
+    public void Gateway_TheOptionalInterfaces_AreImplemented()
+    {
+        Assert.True(typeof(IPaymentCancelPlugin).IsAssignableFrom(typeof(BraintreePaymentGateway)));
+        Assert.True(typeof(IPluginStatus).IsAssignableFrom(typeof(BraintreePaymentGateway)));
     }
 }

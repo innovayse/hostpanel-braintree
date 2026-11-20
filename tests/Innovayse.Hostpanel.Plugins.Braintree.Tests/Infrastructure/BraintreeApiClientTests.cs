@@ -41,11 +41,13 @@ public sealed class BraintreeApiClientTests
     /// </summary>
     /// <param name="mode">The mode to call.</param>
     /// <param name="merchantAccountId">The merchant account id, or <see langword="null"/>.</param>
+    /// <param name="descriptorName">The statement descriptor name, or <see langword="null"/>.</param>
     /// <returns>The client.</returns>
-    private BraintreeApiClient Client(BraintreeMode mode = BraintreeMode.Sandbox, string? merchantAccountId = null)
+    private BraintreeApiClient Client(
+        BraintreeMode mode = BraintreeMode.Sandbox, string? merchantAccountId = null, string? descriptorName = null)
     {
         var options = new BraintreeClientOptions(
-            mode, GatewayHarness.PublicKey, GatewayHarness.PrivateKey, merchantAccountId);
+            mode, GatewayHarness.PublicKey, GatewayHarness.PrivateKey, merchantAccountId, descriptorName);
         return new BraintreeApiClient(new HttpClient(_handler), options, _logger, _clock);
     }
 
@@ -108,7 +110,7 @@ public sealed class BraintreeApiClientTests
         var awkward = "x\") { evil } #";
 
         await Assert.ThrowsAsync<BraintreeApiException>(
-            () => Client().ChargeAsync(BraintreeSamples.Nonce, awkward, 100, Dollar, CancellationToken.None));
+            () => Client().ChargeAsync(BraintreeSamples.Nonce, awkward, 100, Dollar, null, CancellationToken.None));
 
         using var body = JsonDocument.Parse(Assert.Single(_handler.Requests).Body);
         Assert.DoesNotContain(awkward, body.RootElement.GetProperty("query").GetString(), StringComparison.Ordinal);
@@ -350,5 +352,86 @@ public sealed class BraintreeApiClientTests
         Assert.NotNull(transaction);
         Assert.Empty(transaction.Refunds);
         Assert.Equal(100, transaction.AmountMinor);
+    }
+
+    /// <summary>
+    /// A charge carries the device data and the descriptor name as variables, never in the text of the operation.
+    /// </summary>
+    [Fact]
+    public async Task Charge_WithDeviceDataAndDescriptor_SendsThemAsVariables()
+    {
+        _handler.Reply(
+            BraintreeSamples.ChargePaymentMethod,
+            HttpStatusCode.OK,
+            BraintreeSamples.Charged(BraintreeSamples.Transaction("ref-1")));
+
+        await Client(descriptorName: "ACME*HOSTING").ChargeAsync(
+            BraintreeSamples.Nonce, "ref-1", 100, Dollar, "device-data-0001", CancellationToken.None);
+
+        using var body = JsonDocument.Parse(Assert.Single(_handler.Requests).Body);
+        var transaction = body.RootElement.GetProperty("variables").GetProperty("input").GetProperty("transaction");
+        Assert.Equal("device-data-0001", transaction.GetProperty("deviceData").GetString());
+        Assert.Equal("ACME*HOSTING", transaction.GetProperty("descriptor").GetProperty("name").GetString());
+        var text = body.RootElement.GetProperty("query").GetString();
+        Assert.DoesNotContain("device-data-0001", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("ACME", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A reversal sends the transaction id as a variable and answers the id of the reversed transaction.
+    /// </summary>
+    [Fact]
+    public async Task Reverse_ATransaction_SendsTheIdAndAnswersTheReversedTransaction()
+    {
+        _handler.Reply(BraintreeSamples.ReverseTransaction, HttpStatusCode.OK, BraintreeSamples.Reversed("tx-0009"));
+
+        var id = await Client().ReverseAsync("tx-0009", CancellationToken.None);
+
+        Assert.Equal("tx-0009", id);
+        using var body = JsonDocument.Parse(Assert.Single(_handler.Requests).Body);
+        Assert.Equal(
+            "tx-0009",
+            body.RootElement.GetProperty("variables").GetProperty("input").GetProperty("transactionId").GetString());
+    }
+
+    /// <summary>
+    /// A reversal answered without a transaction is a typed failure.
+    /// </summary>
+    [Fact]
+    public async Task Reverse_NoTransactionInTheAnswer_IsATypedFailure()
+    {
+        _handler.Reply(BraintreeSamples.ReverseTransaction, HttpStatusCode.OK, BraintreeSamples.NotReversed());
+
+        var failure = await Assert.ThrowsAsync<BraintreeApiException>(
+            () => Client().ReverseAsync("tx-0009", CancellationToken.None));
+
+        Assert.Equal(BraintreeFailureKind.ReversalNotAccepted, failure.Kind);
+    }
+
+    /// <summary>
+    /// A ping answered with pong is a working connection.
+    /// </summary>
+    [Fact]
+    public async Task Ping_APong_Completes()
+    {
+        _handler.Reply(BraintreeSamples.Ping, HttpStatusCode.OK, BraintreeSamples.Pinged());
+
+        await Client().PingAsync(CancellationToken.None);
+
+        Assert.Equal(1, _handler.Count(BraintreeSamples.Ping));
+    }
+
+    /// <summary>
+    /// A ping answered with anything else is an unreadable answer.
+    /// </summary>
+    [Fact]
+    public async Task Ping_NotAPong_IsAnUnreadableAnswer()
+    {
+        _handler.Reply(BraintreeSamples.Ping, HttpStatusCode.OK, BraintreeSamples.Pinged("hello"));
+
+        var failure = await Assert.ThrowsAsync<BraintreeApiException>(
+            () => Client().PingAsync(CancellationToken.None));
+
+        Assert.Equal(BraintreeFailureKind.UnreadableAnswer, failure.Kind);
     }
 }

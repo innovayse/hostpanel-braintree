@@ -43,7 +43,8 @@ internal static class BraintreeTransactionStatuses
 
     /// <summary>
     /// Tells whether a refund can be made against a transaction in this status. Before settlement Braintree wants the
-    /// transaction voided instead, which this plugin does not do, so a refund waits for settlement.
+    /// transaction voided instead, which is what <see cref="IsReversible"/> is for, so a part of the charge waits for
+    /// settlement.
     /// </summary>
     /// <param name="status">The status of the transaction.</param>
     /// <returns><see langword="true"/> for a transaction that is settling or settled.</returns>
@@ -52,5 +53,21 @@ internal static class BraintreeTransactionStatuses
         return status is BraintreeTransactionStatus.Settling
             or BraintreeTransactionStatus.Settled
             or BraintreeTransactionStatus.SettlementConfirmed;
+    }
+
+    /// <summary>
+    /// Tells whether a transaction in this status can still be voided, which gives the whole charge back before it
+    /// settles.
+    /// </summary>
+    /// <param name="status">The status of the transaction.</param>
+    /// <returns>
+    /// <see langword="true"/> for a transaction that is authorized, submitted for settlement or waiting for a
+    /// settlement confirmation.
+    /// </returns>
+    public static bool IsReversible(BraintreeTransactionStatus status)
+    {
+        return status is BraintreeTransactionStatus.Authorized
+            or BraintreeTransactionStatus.SubmittedForSettlement
+            or BraintreeTransactionStatus.SettlementPending;
     }
 }

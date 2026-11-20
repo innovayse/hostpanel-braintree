@@ -19,10 +19,19 @@ internal sealed class BraintreeClientOptions
     /// <param name="publicKey">The public API key; never written to a log or a message.</param>
     /// <param name="privateKey">The private API key; never written to a log or a message.</param>
     /// <param name="merchantAccountId">The merchant account id, or <see langword="null"/> for the default one.</param>
+    /// <param name="descriptorName">
+    /// The statement descriptor name of a charge, or <see langword="null"/> for the one of the account.
+    /// </param>
     /// <exception cref="BraintreeRefusalException">
-    /// A key or the merchant account id holds characters it never has.
+    /// A key or the merchant account id holds characters it never has, or the descriptor name is not one Braintree
+    /// accepts.
     /// </exception>
-    public BraintreeClientOptions(BraintreeMode mode, string publicKey, string privateKey, string? merchantAccountId)
+    public BraintreeClientOptions(
+        BraintreeMode mode,
+        string publicKey,
+        string privateKey,
+        string? merchantAccountId,
+        string? descriptorName = null)
     {
         Require(publicKey, BraintreeConfigKeys.PublicKey);
         Require(privateKey, BraintreeConfigKeys.PrivateKey);
@@ -31,10 +40,18 @@ internal sealed class BraintreeClientOptions
             Require(merchantAccountId, BraintreeConfigKeys.MerchantAccountId);
         }
 
+        if (descriptorName is not null && !BraintreeDescriptors.IsWellFormedName(descriptorName))
+        {
+            throw new BraintreeRefusalException(
+                BraintreeFailureKind.SettingInvalid,
+                $"Braintree: the '{BraintreeConfigKeys.DescriptorName}' setting is not a descriptor name.");
+        }
+
         Mode = mode;
         PublicKey = publicKey;
         PrivateKey = privateKey;
         MerchantAccountId = merchantAccountId;
+        DescriptorName = descriptorName;
     }
 
     /// <summary>
@@ -56,6 +73,11 @@ internal sealed class BraintreeClientOptions
     /// Gets the merchant account id, or <see langword="null"/> for the default merchant account.
     /// </summary>
     public string? MerchantAccountId { get; }
+
+    /// <summary>
+    /// Gets the statement descriptor name of a charge, or <see langword="null"/> for the one of the account.
+    /// </summary>
+    public string? DescriptorName { get; }
 
     /// <summary>
     /// Describes the options without the keys.

@@ -25,13 +25,21 @@ internal interface IBraintreeApi
     /// <param name="reference">The reference of the payment, kept on the transaction as its order id.</param>
     /// <param name="amountMinor">The amount to charge, in minor units.</param>
     /// <param name="currency">The currency of the amount.</param>
+    /// <param name="deviceData">
+    /// The device data the browser collected for the fraud tools, or <see langword="null"/> for none.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The transaction Braintree made.</returns>
     /// <exception cref="BraintreeApiException">
     /// Braintree refused the call, could not be reached or sent no transaction.
     /// </exception>
     Task<BraintreeTransaction> ChargeAsync(
-        string nonce, string reference, long amountMinor, BraintreeCurrency currency, CancellationToken ct);
+        string nonce,
+        string reference,
+        long amountMinor,
+        BraintreeCurrency currency,
+        string? deviceData,
+        CancellationToken ct);
 
     /// <summary>
     /// Looks up the transaction of a payment by its reference.
@@ -58,4 +66,25 @@ internal interface IBraintreeApi
     /// </exception>
     Task<BraintreeRefund> RefundAsync(
         string transactionId, long amountMinor, BraintreeCurrency currency, string refundId, CancellationToken ct);
+
+    /// <summary>
+    /// Reverses a transaction that has not settled yet, which voids it in full.
+    /// </summary>
+    /// <param name="transactionId">The Braintree id of the transaction.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The Braintree id of the reversed transaction.</returns>
+    /// <exception cref="BraintreeApiException">
+    /// Braintree refused the call, could not be reached or did not accept the reversal.
+    /// </exception>
+    Task<string> ReverseAsync(string transactionId, CancellationToken ct);
+
+    /// <summary>
+    /// Asks Braintree whether the keys and the environment work.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task that completes when Braintree answered the ping.</returns>
+    /// <exception cref="BraintreeApiException">
+    /// Braintree refused the keys, could not be reached or did not answer the ping.
+    /// </exception>
+    Task PingAsync(CancellationToken ct);
 }

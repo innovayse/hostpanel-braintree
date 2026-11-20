@@ -77,4 +77,38 @@ public sealed class BraintreeTransactionStatusesTests
         Assert.Throws<ArgumentOutOfRangeException>(
             () => BraintreeTransactionStatuses.VerdictOf((BraintreeTransactionStatus)99));
     }
+
+    /// <summary>
+    /// Only a transaction that has not settled yet and has not been voided can be reversed.
+    /// </summary>
+    [Fact]
+    public void IsReversible_EveryStatus_OnlyAuthorizedSubmittedOrSettlementPending()
+    {
+        var reversible = Enum.GetValues<BraintreeTransactionStatus>()
+            .Where(BraintreeTransactionStatuses.IsReversible)
+            .Order()
+            .ToArray();
+
+        Assert.Equal(
+            new[]
+            {
+                BraintreeTransactionStatus.Authorized,
+                BraintreeTransactionStatus.SubmittedForSettlement,
+                BraintreeTransactionStatus.SettlementPending,
+            }.Order().ToArray(),
+            reversible);
+    }
+
+    /// <summary>
+    /// A status is never both refundable and reversible: the two ways back do not overlap.
+    /// </summary>
+    [Fact]
+    public void IsReversible_AndIsRefundable_NeverHoldForTheSameStatus()
+    {
+        Assert.All(
+            Enum.GetValues<BraintreeTransactionStatus>(),
+            status => Assert.False(
+                BraintreeTransactionStatuses.IsReversible(status)
+                && BraintreeTransactionStatuses.IsRefundable(status)));
+    }
 }

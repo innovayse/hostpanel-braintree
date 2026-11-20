@@ -4,6 +4,42 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0]
+
+The version in `plugin.json` and the project is 1.1.0. The plugin is still built against `Hostpanel.Sdk` 3.7.0.
+
+### Added
+
+- 3-D Secure in Drop-in, behind the new `three_d_secure` setting. The page passes the invoice amount to Drop-in, which
+  asks the payer's bank to confirm the card. It is off until turned on, because the feature must be enabled in the
+  Braintree control panel first.
+- PayPal and Google Pay in Drop-in, behind the new `paypal`, `google_pay` and `google_pay_merchant_id` settings. The
+  Google Pay script is loaded only when Google Pay is on, and the manifest lists the origins of both wallets.
+- Device data for the fraud tools, behind the new `device_data` setting. Drop-in collects it, the page brings it back
+  next to the nonce, and the charge sends it as `deviceData`. A value of an unexpected shape is dropped and the charge
+  goes on.
+- A statement descriptor, through the new `descriptor_name` setting, sent with every charge. A name Braintree would not
+  accept is refused when a payment is created.
+- The Drop-in locale follows the language of the host for English and Russian.
+- A refund of the whole charge of a transaction that has not settled is now made with `reverseTransaction`, which voids
+  it, so refunding a same day charge works. A part of such a charge still waits for settlement. A retry that finds the
+  transaction already voided answers it and sends nothing.
+- `IPluginStatus`: the Test Connection button pings Braintree with the saved keys and reports a wrong key or a key of the
+  other environment as unavailable.
+- `IPaymentCancelPlugin`: a cancelled invoice is taken off the checkout page at once instead of staying payable for 24
+  hours. A payment that has a transaction, or is being charged, is not cancelled.
+
+### Changed
+
+- The checkout page texts moved from the code into the `locales` of `plugin.json`, which is now also embedded in the
+  assembly, so the page and the admin screens read the same texts. The labels of the mode select are locale keys too.
+- The Drop-in version and its script addresses are written once, in `BraintreeDropIn`, and a test pins the version.
+  The README says how to bump it.
+- `RefundAsync(string, long, CancellationToken)`, which carried no refund id and so could not be repeated safely, now
+  refuses with a typed failure. The host calls the overload that carries the refund id.
+- `rules/plugin.md` states that the manifest `sdkVersion` is the manifest format version the host accepts and not the
+  version of the SDK package.
+
 ## [1.0.0]
 
 The first release; the version in `plugin.json` and the project is 1.0.0, and the release tag is `v1.0.0`.

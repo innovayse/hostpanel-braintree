@@ -45,6 +45,18 @@ internal static class BraintreeRequests
         + "{ refundTransaction(input: $input) { refund { id orderId amount { value currencyIsoCode } } } }";
 
     /// <summary>
+    /// The operation that reverses a transaction that has not settled.
+    /// </summary>
+    private const string ReverseTransactionText =
+        "mutation ReverseTransaction($input: ReverseTransactionInput!) "
+        + "{ reverseTransaction(input: $input) { reversal { ... on Transaction { id status } } } }";
+
+    /// <summary>
+    /// The query that asks whether the keys work.
+    /// </summary>
+    private const string PingText = "query Ping { ping }";
+
+    /// <summary>
     /// Builds the client token operation.
     /// </summary>
     /// <param name="merchantAccountId">The merchant account id, or <see langword="null"/> for the default one.</param>
@@ -68,9 +80,17 @@ internal static class BraintreeRequests
     /// <param name="amountMinor">The amount in minor units.</param>
     /// <param name="currency">The currency of the amount.</param>
     /// <param name="merchantAccountId">The merchant account id, or <see langword="null"/> for the default one.</param>
+    /// <param name="descriptorName">The statement descriptor name, or <see langword="null"/> for the default.</param>
+    /// <param name="deviceData">The device data for the fraud tools, or <see langword="null"/> for none.</param>
     /// <returns>The request body.</returns>
     public static BraintreeGraphQlRequestWire ChargePaymentMethod(
-        string nonce, string reference, long amountMinor, BraintreeCurrency currency, string? merchantAccountId)
+        string nonce,
+        string reference,
+        long amountMinor,
+        BraintreeCurrency currency,
+        string? merchantAccountId,
+        string? descriptorName,
+        string? deviceData)
     {
         var transaction = new Dictionary<string, object>
         {
@@ -80,6 +100,16 @@ internal static class BraintreeRequests
         if (merchantAccountId is not null)
         {
             transaction["merchantAccountId"] = merchantAccountId;
+        }
+
+        if (descriptorName is not null)
+        {
+            transaction["descriptor"] = new { name = descriptorName };
+        }
+
+        if (deviceData is not null)
+        {
+            transaction["deviceData"] = deviceData;
         }
 
         return new BraintreeGraphQlRequestWire(
@@ -123,5 +153,27 @@ internal static class BraintreeRequests
                     refund = new { amount = BraintreeAmounts.ToText(amountMinor, currency), orderId = refundId },
                 },
             });
+    }
+
+    /// <summary>
+    /// Builds the reversal operation, which voids a transaction that has not settled.
+    /// </summary>
+    /// <param name="transactionId">The Braintree id of the transaction.</param>
+    /// <returns>The request body.</returns>
+    public static BraintreeGraphQlRequestWire ReverseTransaction(string transactionId)
+    {
+        return new BraintreeGraphQlRequestWire(
+            "ReverseTransaction",
+            ReverseTransactionText,
+            new { input = new { transactionId } });
+    }
+
+    /// <summary>
+    /// Builds the ping query.
+    /// </summary>
+    /// <returns>The request body.</returns>
+    public static BraintreeGraphQlRequestWire Ping()
+    {
+        return new BraintreeGraphQlRequestWire("Ping", PingText, new { });
     }
 }
