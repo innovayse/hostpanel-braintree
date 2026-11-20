@@ -118,7 +118,7 @@ public sealed class BraintreeDropInOptionsTests
     {
         using var options = Build(Off with { CollectDeviceData = true });
 
-        Assert.True(options.RootElement.GetProperty("dataCollector").GetBoolean());
+        Assert.True(options.RootElement.GetProperty("dataCollector").GetProperty("kount").GetBoolean());
     }
 
     /// <summary>

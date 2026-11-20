@@ -92,7 +92,7 @@ public sealed class BraintreeCheckoutFeaturesTests
         Assert.Equal("10.50", root.GetProperty("paypal").GetProperty("amount").GetString());
         Assert.Equal("USD", root.GetProperty("paypal").GetProperty("currency").GetString());
         Assert.Equal("merchant-0001", root.GetProperty("googlePay").GetProperty("merchantId").GetString());
-        Assert.True(root.GetProperty("dataCollector").GetBoolean());
+        Assert.True(root.GetProperty("dataCollector").GetProperty("kount").GetBoolean());
         Assert.Contains(BraintreeDropIn.GooglePayScriptUrl, page, StringComparison.Ordinal);
     }
 

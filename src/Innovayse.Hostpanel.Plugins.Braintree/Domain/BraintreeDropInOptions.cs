@@ -68,7 +68,7 @@ internal static class BraintreeDropInOptions
 
         if (features.CollectDeviceData)
         {
-            options["dataCollector"] = true;
+            options["dataCollector"] = new { kount = true };
         }
 
         return JsonSerializer.Serialize(options);

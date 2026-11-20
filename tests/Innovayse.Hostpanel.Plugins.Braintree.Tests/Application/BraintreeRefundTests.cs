@@ -212,8 +212,8 @@ public sealed class BraintreeRefundTests
             () => harness.Gateway.RefundAsync(reference, 100, CancellationToken.None));
 
         Assert.Equal(BraintreeFailureKind.RefundIdRequired, refusal.Kind);
-        Assert.Empty(harness.Handler.Requests.Where(r => r.Operation == BraintreeSamples.RefundTransaction));
-        Assert.Empty(harness.Handler.Requests.Where(r => r.Operation == BraintreeSamples.ReverseTransaction));
+        Assert.DoesNotContain(harness.Handler.Requests, r => r.Operation == BraintreeSamples.RefundTransaction);
+        Assert.DoesNotContain(harness.Handler.Requests, r => r.Operation == BraintreeSamples.ReverseTransaction);
     }
 
     /// <summary>

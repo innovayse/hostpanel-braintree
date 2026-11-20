@@ -227,14 +227,16 @@ public sealed class BraintreePaymentGateway
     /// This overload carries no refund id, so a repeat of it could not be told from a second refund and could move the
     /// money twice. It is refused; the host calls <see cref="RefundAsync(RefundInstruction, CancellationToken)"/>.
     /// </remarks>
-    /// <exception cref="BraintreeRefusalException">
-    /// Always: a refund needs the id that makes it safe to repeat.
-    /// </exception>
+    /// <returns>
+    /// Always a faulted task holding a <see cref="BraintreeRefusalException"/>: a refund needs the id that makes it safe
+    /// to repeat. The refusal is not thrown on the calling thread, so a caller that awaits sees it like any other failure.
+    /// </returns>
     public Task<string> RefundAsync(string gatewayOrderId, long amountMinor, CancellationToken ct)
     {
-        throw new BraintreeRefusalException(
-            BraintreeFailureKind.RefundIdRequired,
-            "Braintree: a refund needs the refund id of the host, so it can be repeated safely.");
+        return Task.FromException<string>(
+            new BraintreeRefusalException(
+                BraintreeFailureKind.RefundIdRequired,
+                "Braintree: a refund needs the refund id of the host, so it can be repeated safely."));
     }
 
     /// <inheritdoc/>
