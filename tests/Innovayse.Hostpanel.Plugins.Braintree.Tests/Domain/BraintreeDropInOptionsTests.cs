@@ -12,12 +12,12 @@ public sealed class BraintreeDropInOptionsTests
     /// <summary>
     /// The dollar.
     /// </summary>
-    private static readonly BraintreeCurrency Dollar = new("USD", "840", 2);
+    private static readonly BraintreeCurrency Dollar = new("USD", "840");
 
     /// <summary>
     /// The yen, which has no decimals.
     /// </summary>
-    private static readonly BraintreeCurrency Yen = new("JPY", "392", 0);
+    private static readonly BraintreeCurrency Yen = new("JPY", "392");
 
     /// <summary>
     /// Every feature off.

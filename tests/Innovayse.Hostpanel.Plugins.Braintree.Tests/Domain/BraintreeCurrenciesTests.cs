@@ -16,7 +16,6 @@ public sealed class BraintreeCurrenciesTests
         var currency = BraintreeCurrencies.FromAlpha("USD");
 
         Assert.Equal("840", currency?.Numeric);
-        Assert.Equal(2, currency?.Exponent);
     }
 
     /// <summary>

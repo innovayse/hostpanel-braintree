@@ -132,11 +132,6 @@ internal enum BraintreeFailureKind
     StoreNotSupported = 25,
 
     /// <summary>
-    /// A refund was asked for without the refund id that makes it safe to repeat.
-    /// </summary>
-    RefundIdRequired = 26,
-
-    /// <summary>
     /// Braintree did not accept the reversal of a transaction that has not settled.
     /// </summary>
     ReversalNotAccepted = 27,

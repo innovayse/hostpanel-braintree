@@ -4,6 +4,15 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0]
+
+### Changed
+
+- `minHostVersion` is now 0.8.0, the first host release that ships `Hostpanel.Sdk` 3.11.0. The plugin uses `PluginMoney` from the SDK, and it no longer overrides the old `RefundAsync(string, long, CancellationToken)`, which only the SDK 3.11.0 gives a default body. On a host with an older SDK that member is abstract, so the plugin would fail to load.
+- The plugin is built on `Hostpanel.Sdk` 3.11.0.
+- The decimal text of an amount is written and read by the SDK's `PluginMoney`. The plugin's own amount conversion and the number of decimals kept on each currency are gone, because the SDK knows the minor unit of every currency. An amount is still read as unknown when it is not an exact, non-negative amount of a known currency. A text with more decimals than the currency, such as `1500.00` for the yen, is now read when the extra digits are zeros.
+- The overload of `RefundAsync` that carries no refund id is no longer overridden. The SDK's default refuses it with `NotSupportedException`, so the refusal kind `RefundIdRequired` is removed. The behaviour for the host is the same: that overload is still refused and sends nothing.
+
 ## [1.1.0]
 
 The version in `plugin.json` and the project is 1.1.0. The plugin is still built against `Hostpanel.Sdk` 3.7.0.

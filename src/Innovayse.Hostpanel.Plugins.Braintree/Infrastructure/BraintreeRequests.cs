@@ -1,3 +1,4 @@
+using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.Braintree.Domain;
 using Innovayse.Hostpanel.Plugins.Braintree.Infrastructure.Dtos;
 
@@ -94,7 +95,7 @@ internal static class BraintreeRequests
     {
         var transaction = new Dictionary<string, object>
         {
-            ["amount"] = BraintreeAmounts.ToText(amountMinor, currency),
+            ["amount"] = PluginMoney.ToDecimalText(amountMinor, currency.Numeric),
             ["orderId"] = reference,
         };
         if (merchantAccountId is not null)
@@ -150,7 +151,7 @@ internal static class BraintreeRequests
                 input = new
                 {
                     transactionId,
-                    refund = new { amount = BraintreeAmounts.ToText(amountMinor, currency), orderId = refundId },
+                    refund = new { amount = PluginMoney.ToDecimalText(amountMinor, currency.Numeric), orderId = refundId },
                 },
             });
     }
