@@ -21,25 +21,13 @@ internal interface IBraintreeApi
     /// <summary>
     /// Charges a payment method nonce once, as a sale that is captured at once.
     /// </summary>
-    /// <param name="nonce">The payment method nonce Drop-in produced.</param>
-    /// <param name="reference">The reference of the payment, kept on the transaction as its order id.</param>
-    /// <param name="amountMinor">The amount to charge, in minor units.</param>
-    /// <param name="currency">The currency of the amount.</param>
-    /// <param name="deviceData">
-    /// The device data the browser collected for the fraud tools, or <see langword="null"/> for none.
-    /// </param>
+    /// <param name="charge">The sale: the nonce, the reference, the amount and what the plugin kept about it.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The transaction Braintree made.</returns>
     /// <exception cref="BraintreeApiException">
     /// Braintree refused the call, could not be reached or sent no transaction.
     /// </exception>
-    Task<BraintreeTransaction> ChargeAsync(
-        string nonce,
-        string reference,
-        long amountMinor,
-        BraintreeCurrency currency,
-        string? deviceData,
-        CancellationToken ct);
+    Task<BraintreeTransaction> ChargeAsync(BraintreeCharge charge, CancellationToken ct);
 
     /// <summary>
     /// Looks up the transaction of a payment by its reference.
@@ -51,6 +39,17 @@ internal interface IBraintreeApi
     /// Braintree refused the call, could not be reached, or more than one transaction carries the reference.
     /// </exception>
     Task<BraintreeTransaction?> FindTransactionAsync(string reference, CancellationToken ct);
+
+    /// <summary>
+    /// Reads a transaction by its Braintree id, which needs no search and so does not lag behind the charge.
+    /// </summary>
+    /// <param name="transactionId">The Braintree id of the transaction.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The transaction, or <see langword="null"/> when Braintree knows no object with the id.</returns>
+    /// <exception cref="BraintreeApiException">
+    /// Braintree refused the call, could not be reached, or answered something that is not a transaction.
+    /// </exception>
+    Task<BraintreeTransaction?> GetTransactionAsync(string transactionId, CancellationToken ct);
 
     /// <summary>
     /// Refunds a settled transaction.

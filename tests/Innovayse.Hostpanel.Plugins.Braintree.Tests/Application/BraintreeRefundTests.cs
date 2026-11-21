@@ -60,6 +60,92 @@ public sealed class BraintreeRefundTests
     }
 
     /// <summary>
+    /// A refund that carries the transaction id reads the transaction by it, searches for nothing, and sends the refund.
+    /// </summary>
+    [Fact]
+    public async Task Refund_WithATransactionId_ReadsItByIdAndNeverSearches()
+    {
+        var harness = new GatewayHarness();
+        var reference = (await harness.CreatePaymentAsync()).GatewayOrderId;
+        harness.Handler.Reply(
+            BraintreeSamples.GetTransaction,
+            HttpStatusCode.OK,
+            BraintreeSamples.Node(BraintreeSamples.Transaction(reference)));
+        harness.Handler.Reply(
+            BraintreeSamples.RefundTransaction,
+            HttpStatusCode.OK,
+            BraintreeSamples.Refunded(BraintreeSamples.Refund("refund-0001", RefundId, "4.00")));
+
+        var id = await harness.Gateway.RefundAsync(
+            new RefundInstruction(reference, 400, RefundId, 0) { TransactionId = "tx-0001" },
+            CancellationToken.None);
+
+        Assert.Equal("refund-0001", id);
+        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.FindTransaction));
+        var read = harness.Handler.Requests.Single(r => r.Operation == BraintreeSamples.GetTransaction);
+        using var body = JsonDocument.Parse(read.Body);
+        Assert.Equal("tx-0001", body.RootElement.GetProperty("variables").GetProperty("id").GetString());
+    }
+
+    /// <summary>
+    /// An empty transaction id is no id: the transaction is searched for by the reference.
+    /// </summary>
+    [Fact]
+    public async Task Refund_WithAnEmptyTransactionId_SearchesByTheReference()
+    {
+        var (harness, reference) = await StartAsync("SETTLED", BraintreeSamples.Refund("refund-0001", RefundId));
+
+        var id = await harness.Gateway.RefundAsync(
+            new RefundInstruction(reference, 400, RefundId, 0) { TransactionId = string.Empty },
+            CancellationToken.None);
+
+        Assert.Equal("refund-0001", id);
+        Assert.Equal(1, harness.Handler.Count(BraintreeSamples.FindTransaction));
+        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.GetTransaction));
+    }
+
+    /// <summary>
+    /// A transaction id that belongs to the transaction of another payment is refused and nothing is sent.
+    /// </summary>
+    [Fact]
+    public async Task Refund_TransactionIdOfAnotherPayment_IsRefusedAndSendsNothing()
+    {
+        var harness = new GatewayHarness();
+        var reference = (await harness.CreatePaymentAsync()).GatewayOrderId;
+        harness.Handler.Reply(
+            BraintreeSamples.GetTransaction,
+            HttpStatusCode.OK,
+            BraintreeSamples.Node(BraintreeSamples.Transaction("another-order.0000000000000000000000")));
+
+        var refusal = await Assert.ThrowsAsync<BraintreeRefusalException>(
+            () => harness.Gateway.RefundAsync(
+                new RefundInstruction(reference, 400, RefundId, 0) { TransactionId = "tx-0001" },
+                CancellationToken.None));
+
+        Assert.Equal(BraintreeFailureKind.AnswerForAnotherOrder, refusal.Kind);
+        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.RefundTransaction));
+        Assert.Equal(0, harness.Handler.Count(BraintreeSamples.ReverseTransaction));
+    }
+
+    /// <summary>
+    /// A transaction id Braintree does not know is a payment with no transaction to refund.
+    /// </summary>
+    [Fact]
+    public async Task Refund_UnknownTransactionId_IsRefused()
+    {
+        var harness = new GatewayHarness();
+        var reference = (await harness.CreatePaymentAsync()).GatewayOrderId;
+        harness.Handler.Reply(BraintreeSamples.GetTransaction, HttpStatusCode.OK, BraintreeSamples.Node(null));
+
+        var refusal = await Assert.ThrowsAsync<BraintreeRefusalException>(
+            () => harness.Gateway.RefundAsync(
+                new RefundInstruction(reference, 400, RefundId, 0) { TransactionId = "tx-0001" },
+                CancellationToken.None));
+
+        Assert.Equal(BraintreeFailureKind.TransactionNotFound, refusal.Kind);
+    }
+
+    /// <summary>
     /// A retry after the refund reached Braintree answers the same refund and sends nothing.
     /// </summary>
     [Fact]

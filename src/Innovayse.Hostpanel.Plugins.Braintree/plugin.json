@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "braintree",
   "name": "Braintree",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "author": "Innovayse",
   "description": "Card, PayPal and Google Pay payments through Braintree Drop-in with 3-D Secure, refunds and a status that is always read from Braintree.",
   "type": "Payment",

@@ -108,16 +108,10 @@ internal sealed class BraintreeApiClient : IBraintreeApi
     }
 
     /// <inheritdoc/>
-    public async Task<BraintreeTransaction> ChargeAsync(
-        string nonce,
-        string reference,
-        long amountMinor,
-        BraintreeCurrency currency,
-        string? deviceData,
-        CancellationToken ct)
+    public async Task<BraintreeTransaction> ChargeAsync(BraintreeCharge charge, CancellationToken ct)
     {
         var request = BraintreeRequests.ChargePaymentMethod(
-            nonce, reference, amountMinor, currency, _options.MerchantAccountId, _options.DescriptorName, deviceData);
+            charge, _options.MerchantAccountId, _options.DescriptorName);
         var data = await SendAsync(BraintreeOperation.ChargePaymentMethod, request, ct);
         return data.ChargePaymentMethod?.Transaction is { } transaction
             ? BraintreeWireMapper.ToDomain(transaction)
@@ -143,6 +137,23 @@ internal sealed class BraintreeApiClient : IBraintreeApi
             _ => throw new BraintreeApiException(
                 BraintreeOperation.FindTransaction, BraintreeFailureKind.AmbiguousTransactions),
         };
+    }
+
+    /// <inheritdoc/>
+    public async Task<BraintreeTransaction?> GetTransactionAsync(string transactionId, CancellationToken ct)
+    {
+        var data = await SendAsync(
+            BraintreeOperation.GetTransaction, BraintreeRequests.GetTransaction(transactionId), ct);
+        if (data.Node is null)
+        {
+            return null;
+        }
+
+        // An id of another kind of object answers an object with no transaction fields, which is no transaction.
+        return string.IsNullOrEmpty(data.Node.Id)
+            ? throw new BraintreeApiException(
+                BraintreeOperation.GetTransaction, BraintreeFailureKind.UnreadableAnswer)
+            : BraintreeWireMapper.ToDomain(data.Node);
     }
 
     /// <inheritdoc/>

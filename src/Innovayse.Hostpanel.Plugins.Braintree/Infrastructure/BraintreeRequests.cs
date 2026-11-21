@@ -1,3 +1,4 @@
+using System.Globalization;
 using Hostpanel.Sdk.Plugins.Payment;
 using Innovayse.Hostpanel.Plugins.Braintree.Domain;
 using Innovayse.Hostpanel.Plugins.Braintree.Infrastructure.Dtos;
@@ -16,6 +17,11 @@ internal static class BraintreeRequests
     private const string TransactionFields =
         "id status orderId amount { value currencyIsoCode } "
         + "refunds { id orderId amount { value currencyIsoCode } }";
+
+    /// <summary>
+    /// The kind of a line item that is a sale, as Braintree's <c>TransactionLineItemType</c> writes it.
+    /// </summary>
+    private const string SaleLineItemKind = "DEBIT";
 
     /// <summary>
     /// The operation that creates a client token.
@@ -37,6 +43,13 @@ internal static class BraintreeRequests
     private const string FindTransactionText =
         "query FindTransaction($input: TransactionSearchInput!) "
         + "{ search { transactions(input: $input) { edges { node { " + TransactionFields + " } } } } }";
+
+    /// <summary>
+    /// The query that reads one transaction by its Braintree id; an id of any other kind of object answers an object
+    /// with no fields, which the reader refuses.
+    /// </summary>
+    private const string GetTransactionText =
+        "query GetTransaction($id: ID!) { node(id: $id) { ... on Transaction { " + TransactionFields + " } } }";
 
     /// <summary>
     /// The operation that refunds a transaction.
@@ -76,27 +89,17 @@ internal static class BraintreeRequests
     /// <summary>
     /// Builds the charge operation: a sale of the amount, captured at once.
     /// </summary>
-    /// <param name="nonce">The payment method nonce.</param>
-    /// <param name="reference">The reference of the payment, set as the order id.</param>
-    /// <param name="amountMinor">The amount in minor units.</param>
-    /// <param name="currency">The currency of the amount.</param>
+    /// <param name="charge">The sale: the nonce, the reference as the order id, the amount and what is kept about it.</param>
     /// <param name="merchantAccountId">The merchant account id, or <see langword="null"/> for the default one.</param>
     /// <param name="descriptorName">The statement descriptor name, or <see langword="null"/> for the default.</param>
-    /// <param name="deviceData">The device data for the fraud tools, or <see langword="null"/> for none.</param>
     /// <returns>The request body.</returns>
     public static BraintreeGraphQlRequestWire ChargePaymentMethod(
-        string nonce,
-        string reference,
-        long amountMinor,
-        BraintreeCurrency currency,
-        string? merchantAccountId,
-        string? descriptorName,
-        string? deviceData)
+        BraintreeCharge charge, string? merchantAccountId, string? descriptorName)
     {
         var transaction = new Dictionary<string, object>
         {
-            ["amount"] = PluginMoney.ToDecimalText(amountMinor, currency.Numeric),
-            ["orderId"] = reference,
+            ["amount"] = PluginMoney.ToDecimalText(charge.AmountMinor, charge.Currency.Numeric),
+            ["orderId"] = charge.Reference,
         };
         if (merchantAccountId is not null)
         {
@@ -108,15 +111,25 @@ internal static class BraintreeRequests
             transaction["descriptor"] = new { name = descriptorName };
         }
 
-        if (deviceData is not null)
+        if (charge.DeviceData is not null)
         {
-            transaction["deviceData"] = deviceData;
+            transaction["deviceData"] = charge.DeviceData;
+        }
+
+        if (charge.Customer is not null)
+        {
+            transaction["customerDetails"] = CustomerDetails(charge.Customer);
+        }
+
+        if (charge.Lines is not null)
+        {
+            transaction["lineItems"] = charge.Lines.Select(line => LineItem(line, charge.Currency)).ToList();
         }
 
         return new BraintreeGraphQlRequestWire(
             "ChargePaymentMethod",
             ChargePaymentMethodText,
-            new { input = new { paymentMethodId = nonce, transaction } });
+            new { input = new { paymentMethodId = charge.Nonce, transaction } });
     }
 
     /// <summary>
@@ -130,6 +143,19 @@ internal static class BraintreeRequests
             "FindTransaction",
             FindTransactionText,
             new { input = new { orderId = new { @is = reference } } });
+    }
+
+    /// <summary>
+    /// Builds the lookup of one transaction by its Braintree id.
+    /// </summary>
+    /// <param name="transactionId">The Braintree id of the transaction.</param>
+    /// <returns>The request body.</returns>
+    public static BraintreeGraphQlRequestWire GetTransaction(string transactionId)
+    {
+        return new BraintreeGraphQlRequestWire(
+            "GetTransaction",
+            GetTransactionText,
+            new { id = transactionId });
     }
 
     /// <summary>
@@ -176,5 +202,54 @@ internal static class BraintreeRequests
     public static BraintreeGraphQlRequestWire Ping()
     {
         return new BraintreeGraphQlRequestWire("Ping", PingText, new { });
+    }
+
+    /// <summary>
+    /// Builds the details of the payer a transaction stores for the fraud tools; only a member that is known is sent.
+    /// </summary>
+    /// <param name="customer">What is known about the payer.</param>
+    /// <returns>The <c>customerDetails</c> object.</returns>
+    private static Dictionary<string, object> CustomerDetails(BraintreeCustomerDetails customer)
+    {
+        var details = new Dictionary<string, object>();
+        if (customer.FirstName is not null)
+        {
+            details["firstName"] = customer.FirstName;
+        }
+
+        if (customer.LastName is not null)
+        {
+            details["lastName"] = customer.LastName;
+        }
+
+        if (customer.Email is not null)
+        {
+            details["email"] = customer.Email;
+        }
+
+        if (customer.PhoneNumber is not null)
+        {
+            details["phoneNumber"] = customer.PhoneNumber;
+        }
+
+        return details;
+    }
+
+    /// <summary>
+    /// Builds one line item of a sale.
+    /// </summary>
+    /// <param name="line">The line.</param>
+    /// <param name="currency">The currency of the amounts.</param>
+    /// <returns>The line item object.</returns>
+    private static Dictionary<string, object> LineItem(BraintreeLineItem line, BraintreeCurrency currency)
+    {
+        return new Dictionary<string, object>
+        {
+            ["name"] = line.Name,
+            ["kind"] = SaleLineItemKind,
+            ["quantity"] = line.Quantity.ToString(CultureInfo.InvariantCulture),
+            ["unitAmount"] = PluginMoney.ToDecimalText(line.UnitAmountMinor, currency.Numeric),
+            ["totalAmount"] = PluginMoney.ToDecimalText(line.TotalMinor(), currency.Numeric),
+        };
     }
 }
