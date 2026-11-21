@@ -131,7 +131,7 @@ public sealed class PluginManifestTests
     {
         using var manifest = RepositoryFiles.ManifestDocument();
 
-        Assert.Equal("0.5.0", manifest.RootElement.GetProperty("minHostVersion").GetString());
+        Assert.Equal("0.8.0", manifest.RootElement.GetProperty("minHostVersion").GetString());
     }
 
     /// <summary>

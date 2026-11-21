@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Hostpanel.Sdk.Plugins.Payment;
 
 namespace Innovayse.Hostpanel.Plugins.Braintree.Domain;
 
@@ -44,7 +45,7 @@ internal static class BraintreeDropInOptions
     public static string Build(
         BraintreeCheckoutFeatures features, long amountMinor, BraintreeCurrency currency, string language)
     {
-        var amount = BraintreeAmounts.ToText(amountMinor, currency);
+        var amount = PluginMoney.ToDecimalText(amountMinor, currency.Numeric);
         var options = new Dictionary<string, object>();
         if (LocaleOf(language) is { } locale)
         {

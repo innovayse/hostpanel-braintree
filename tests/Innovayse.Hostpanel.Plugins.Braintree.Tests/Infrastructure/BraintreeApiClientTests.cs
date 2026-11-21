@@ -19,7 +19,7 @@ public sealed class BraintreeApiClientTests
     /// <summary>
     /// The dollar, which the charge tests use.
     /// </summary>
-    private static readonly BraintreeCurrency Dollar = new("USD", "840", 2);
+    private static readonly BraintreeCurrency Dollar = new("USD", "840");
 
     /// <summary>
     /// The fake Braintree the client under test talks to.

@@ -201,17 +201,17 @@ public sealed class BraintreeRefundTests
     }
 
     /// <summary>
-    /// The overload without a refund id is refused and sends nothing, because a repeat of it could refund twice.
+    /// The overload without a refund id is the default of the SDK, which refuses and sends nothing, because a repeat of
+    /// it could refund twice.
     /// </summary>
     [Fact]
     public async Task Refund_WithoutARefundId_IsRefusedAndSendsNothing()
     {
         var (harness, reference) = await StartAsync();
+        IPaymentPlugin plugin = harness.Gateway;
 
-        var refusal = await Assert.ThrowsAsync<BraintreeRefusalException>(
-            () => harness.Gateway.RefundAsync(reference, 100, CancellationToken.None));
+        await Assert.ThrowsAsync<NotSupportedException>(() => plugin.RefundAsync(reference, 100, CancellationToken.None));
 
-        Assert.Equal(BraintreeFailureKind.RefundIdRequired, refusal.Kind);
         Assert.DoesNotContain(harness.Handler.Requests, r => r.Operation == BraintreeSamples.RefundTransaction);
         Assert.DoesNotContain(harness.Handler.Requests, r => r.Operation == BraintreeSamples.ReverseTransaction);
     }
