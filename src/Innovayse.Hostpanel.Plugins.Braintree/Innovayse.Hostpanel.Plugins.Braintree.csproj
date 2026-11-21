@@ -2,7 +2,7 @@
   <PropertyGroup>
     <AssemblyName>Innovayse.Hostpanel.Plugins.Braintree</AssemblyName>
     <RootNamespace>Innovayse.Hostpanel.Plugins.Braintree</RootNamespace>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Description>Braintree payment gateway plugin for Hostpanel: card, PayPal and Google Pay payments through Drop-in, refunds and status reads.</Description>
   </PropertyGroup>
 

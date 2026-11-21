@@ -139,8 +139,13 @@ public sealed class BraintreePaymentGateway
         _ = ReadOptions();
 
         var reference = BraintreeOrderReferences.Create(instruction.OrderNumber, BraintreeOrderReferences.NewSuffix());
-        await _orders.SaveAsync(
-            reference, new BraintreePendingOrder(instruction.AmountMinor, currency.Alpha, instruction.ReturnUrl), ct);
+        var pending = new BraintreePendingOrder(
+            instruction.AmountMinor,
+            currency.Alpha,
+            instruction.ReturnUrl,
+            BraintreeCustomers.From(instruction.PayerName, instruction.PayerEmail, instruction.PayerPhone),
+            BraintreeLineItems.From(instruction.Lines, instruction.AmountMinor));
+        await _orders.SaveAsync(reference, pending, ct);
         return new PaymentSession(
             reference, BraintreeRoutes.CheckoutUrl(returnUri, reference), null, PaymentSessionKind.BrowserStep);
     }
@@ -241,6 +246,7 @@ public sealed class BraintreePaymentGateway
 
         return await RefundCoreAsync(
             instruction.GatewayOrderId,
+            instruction.TransactionId,
             instruction.AmountMinor,
             instruction.RefundId,
             instruction.AlreadyRefundedMinor,
@@ -398,7 +404,9 @@ public sealed class BraintreePaymentGateway
         try
         {
             var transaction = await api.ChargeAsync(
-                nonce, reference, order.AmountMinor, currency, deviceData, ct);
+                new BraintreeCharge(
+                    nonce, reference, order.AmountMinor, currency, deviceData, order.Customer, order.Lines),
+                ct);
             return RequireOrderMatch(
                 BraintreeTransactionStatusMapper.Map(transaction, reference, _logger), order, currency);
         }
@@ -455,6 +463,10 @@ public sealed class BraintreePaymentGateway
     /// Refunds a payment once.
     /// </summary>
     /// <param name="gatewayOrderId">The reference of the payment.</param>
+    /// <param name="transactionId">
+    /// The Braintree id of the transaction the plugin reported when the payment was paid, or <see langword="null"/> or
+    /// empty when the host holds none, which makes the transaction be searched for by the reference.
+    /// </param>
     /// <param name="amountMinor">The amount to refund, in minor units.</param>
     /// <param name="refundId">The id the refund carries at Braintree.</param>
     /// <param name="alreadyRefundedMinor">What the host has recorded as refunded before this refund.</param>
@@ -466,12 +478,22 @@ public sealed class BraintreePaymentGateway
     /// </exception>
     /// <exception cref="BraintreeApiException">Braintree refused the call or could not be reached.</exception>
     private async Task<string> RefundCoreAsync(
-        string gatewayOrderId, long amountMinor, string refundId, long alreadyRefundedMinor, CancellationToken ct)
+        string gatewayOrderId,
+        string? transactionId,
+        long amountMinor,
+        string refundId,
+        long alreadyRefundedMinor,
+        CancellationToken ct)
     {
         RequireReference(gatewayOrderId);
         RequirePositiveAmount(amountMinor, nameof(amountMinor));
         var api = CreateClient();
-        var transaction = await api.FindTransactionAsync(gatewayOrderId, ct)
+
+        // The id the plugin reported is read directly, because a search by order id can lag; the check below that the
+        // transaction carries the reference keeps a wrong id from refunding another payment.
+        var transaction = await (string.IsNullOrEmpty(transactionId)
+                ? api.FindTransactionAsync(gatewayOrderId, ct)
+                : api.GetTransactionAsync(transactionId, ct))
             ?? throw new BraintreeRefusalException(
                 BraintreeFailureKind.TransactionNotFound, "Braintree: the payment has no transaction to refund.");
         var currency = BraintreeCurrencies.FromAlpha(transaction.CurrencyCode);

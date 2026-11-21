@@ -24,6 +24,11 @@ internal static class BraintreeSamples
     public const string FindTransaction = "FindTransaction";
 
     /// <summary>
+    /// The GraphQL operation name of the lookup of a transaction by its Braintree id.
+    /// </summary>
+    public const string GetTransaction = "GetTransaction";
+
+    /// <summary>
     /// The GraphQL operation name of a refund.
     /// </summary>
     public const string RefundTransaction = "RefundTransaction";
@@ -90,6 +95,16 @@ internal static class BraintreeSamples
     {
         var edges = nodes.Select(n => new { node = n });
         return Json(new { data = new { search = new { transactions = new { edges } } } });
+    }
+
+    /// <summary>
+    /// Builds the answer of the lookup of an object by its id.
+    /// </summary>
+    /// <param name="node">The object the lookup found, or <see langword="null"/> when no object has the id.</param>
+    /// <returns>The JSON body.</returns>
+    public static string Node(object? node)
+    {
+        return Json(new { data = new { node } });
     }
 
     /// <summary>

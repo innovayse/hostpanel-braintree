@@ -4,6 +4,19 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0]
+
+### Added
+
+- A refund reads the transaction by the id the plugin reported when the payment was paid (`RefundInstruction.TransactionId`, from the SDK 3.11.0), with a Braintree `node` lookup, so it no longer depends on the transaction search, which can lag behind the charge. The transaction must still carry the reference of the payment as its order id, so a wrong id can never refund another payment. A host that holds no transaction id for a payment still gets the search by order id.
+- The charge carries what the host knows about the payer as `customerDetails`: the first and last name (the name is split at its first space, and a company name becomes a first name), the e-mail address and the phone number. A value Braintree could refuse, such as an address that is not a plain address or a phone number with letters in it, is left out, so a charge never fails over information that only helps. The values are kept with the pending payment in the plugin's store, and a payment kept by an earlier version is charged without them.
+- The charge carries the lines of the invoice as `lineItems` when every line is a whole number of units of a price above zero, there are at most 50 of them, and they add up to the amount charged. Otherwise all of them are left out and the charge goes on. A name is cut to the 35 characters Braintree keeps.
+
+### Not changed
+
+- The checkout page address is still built from the return address of the host. The base address of the callback routes, which the SDK 3.11.0 offers on the payment instruction, is not used yet, because no host release fills it.
+- The billing country is not sent, because the GraphQL `TransactionInput` has no billing address, and the payer details are not given to 3-D Secure, because the Drop-in documentation does not confirm the members that would carry them.
+
 ## [1.2.0]
 
 ### Changed

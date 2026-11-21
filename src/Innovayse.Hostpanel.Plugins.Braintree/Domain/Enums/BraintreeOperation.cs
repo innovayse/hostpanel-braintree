@@ -34,4 +34,9 @@ internal enum BraintreeOperation
     /// Asks Braintree whether the keys and the environment work.
     /// </summary>
     Ping = 6,
+
+    /// <summary>
+    /// Reads one transaction by the Braintree id of the transaction.
+    /// </summary>
+    GetTransaction = 7,
 }

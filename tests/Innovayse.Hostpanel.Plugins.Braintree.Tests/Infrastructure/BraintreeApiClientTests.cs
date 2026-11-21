@@ -73,6 +73,55 @@ public sealed class BraintreeApiClientTests
     }
 
     /// <summary>
+    /// The lookup by id sends the id as a variable of a node query, and reads the transaction in the answer.
+    /// </summary>
+    [Fact]
+    public async Task GetTransaction_KnownId_SendsTheNodeQueryAndReadsTheTransaction()
+    {
+        _handler.Reply(
+            BraintreeSamples.GetTransaction,
+            HttpStatusCode.OK,
+            BraintreeSamples.Node(BraintreeSamples.Transaction("order-1.0000000000000000000000")));
+
+        var transaction = await Client().GetTransactionAsync("awkward\") { evil } #", CancellationToken.None);
+
+        Assert.NotNull(transaction);
+        Assert.Equal("tx-0001", transaction.Id);
+        Assert.Equal(1000, transaction.AmountMinor);
+        var request = Assert.Single(_handler.Requests);
+        using var body = JsonDocument.Parse(request.Body);
+        var query = body.RootElement.GetProperty("query").GetString();
+        Assert.Contains("node(id: $id) { ... on Transaction {", query, StringComparison.Ordinal);
+        Assert.DoesNotContain("evil", query, StringComparison.Ordinal);
+        Assert.Equal("awkward\") { evil } #", body.RootElement.GetProperty("variables").GetProperty("id").GetString());
+    }
+
+    /// <summary>
+    /// An id no object has is no transaction, not a failure.
+    /// </summary>
+    [Fact]
+    public async Task GetTransaction_UnknownId_AnswersNull()
+    {
+        _handler.Reply(BraintreeSamples.GetTransaction, HttpStatusCode.OK, BraintreeSamples.Node(null));
+
+        Assert.Null(await Client().GetTransactionAsync("unknown", CancellationToken.None));
+    }
+
+    /// <summary>
+    /// An id of another kind of object answers an object with no fields, which is an unreadable answer.
+    /// </summary>
+    [Fact]
+    public async Task GetTransaction_ObjectOfAnotherKind_IsAnUnreadableAnswer()
+    {
+        _handler.Reply(BraintreeSamples.GetTransaction, HttpStatusCode.OK, BraintreeSamples.Node(new { }));
+
+        var failure = await Assert.ThrowsAsync<BraintreeApiException>(
+            () => Client().GetTransactionAsync("customer-id", CancellationToken.None));
+
+        Assert.Equal(BraintreeFailureKind.UnreadableAnswer, failure.Kind);
+    }
+
+    /// <summary>
     /// Live mode calls the production endpoint.
     /// </summary>
     [Fact]
@@ -110,7 +159,7 @@ public sealed class BraintreeApiClientTests
         var awkward = "x\") { evil } #";
 
         await Assert.ThrowsAsync<BraintreeApiException>(
-            () => Client().ChargeAsync(BraintreeSamples.Nonce, awkward, 100, Dollar, null, CancellationToken.None));
+            () => Client().ChargeAsync(Charge(awkward), CancellationToken.None));
 
         using var body = JsonDocument.Parse(Assert.Single(_handler.Requests).Body);
         Assert.DoesNotContain(awkward, body.RootElement.GetProperty("query").GetString(), StringComparison.Ordinal);
@@ -366,7 +415,7 @@ public sealed class BraintreeApiClientTests
             BraintreeSamples.Charged(BraintreeSamples.Transaction("ref-1")));
 
         await Client(descriptorName: "ACME*HOSTING").ChargeAsync(
-            BraintreeSamples.Nonce, "ref-1", 100, Dollar, "device-data-0001", CancellationToken.None);
+            Charge("ref-1", "device-data-0001"), CancellationToken.None);
 
         using var body = JsonDocument.Parse(Assert.Single(_handler.Requests).Body);
         var transaction = body.RootElement.GetProperty("variables").GetProperty("input").GetProperty("transaction");
@@ -375,6 +424,91 @@ public sealed class BraintreeApiClientTests
         var text = body.RootElement.GetProperty("query").GetString();
         Assert.DoesNotContain("device-data-0001", text, StringComparison.Ordinal);
         Assert.DoesNotContain("ACME", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A charge with no payer details and no lines sends neither member.
+    /// </summary>
+    [Fact]
+    public async Task Charge_WithoutPayerDetailsAndLines_SendsNeitherMember()
+    {
+        _handler.Reply(
+            BraintreeSamples.ChargePaymentMethod,
+            HttpStatusCode.OK,
+            BraintreeSamples.Charged(BraintreeSamples.Transaction("ref-1")));
+
+        await Client().ChargeAsync(Charge("ref-1"), CancellationToken.None);
+
+        using var body = JsonDocument.Parse(Assert.Single(_handler.Requests).Body);
+        var transaction = body.RootElement.GetProperty("variables").GetProperty("input").GetProperty("transaction");
+        Assert.False(transaction.TryGetProperty("customerDetails", out _));
+        Assert.False(transaction.TryGetProperty("lineItems", out _));
+    }
+
+    /// <summary>
+    /// The payer details go as variables and only the members that are known are sent.
+    /// </summary>
+    [Fact]
+    public async Task Charge_WithPayerDetails_SendsOnlyTheKnownMembersAsVariables()
+    {
+        _handler.Reply(
+            BraintreeSamples.ChargePaymentMethod,
+            HttpStatusCode.OK,
+            BraintreeSamples.Charged(BraintreeSamples.Transaction("ref-1")));
+        var customer = new BraintreeCustomerDetails("Ada", null, "ada@example.com", null);
+
+        await Client().ChargeAsync(Charge("ref-1", customer: customer), CancellationToken.None);
+
+        using var body = JsonDocument.Parse(Assert.Single(_handler.Requests).Body);
+        var transaction = body.RootElement.GetProperty("variables").GetProperty("input").GetProperty("transaction");
+        var details = transaction.GetProperty("customerDetails");
+        Assert.Equal("Ada", details.GetProperty("firstName").GetString());
+        Assert.Equal("ada@example.com", details.GetProperty("email").GetString());
+        Assert.False(details.TryGetProperty("lastName", out _));
+        Assert.False(details.TryGetProperty("phoneNumber", out _));
+        var text = body.RootElement.GetProperty("query").GetString();
+        Assert.DoesNotContain("ada@example.com", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The lines are sent as sale line items whose amounts are written in the currency's decimals.
+    /// </summary>
+    [Fact]
+    public async Task Charge_WithLines_SendsThemAsSaleLineItems()
+    {
+        _handler.Reply(
+            BraintreeSamples.ChargePaymentMethod,
+            HttpStatusCode.OK,
+            BraintreeSamples.Charged(BraintreeSamples.Transaction("ref-1")));
+        var lines = new[] { new BraintreeLineItem("Hosting", 3, 250) };
+
+        await Client().ChargeAsync(Charge("ref-1", lines: lines), CancellationToken.None);
+
+        using var body = JsonDocument.Parse(Assert.Single(_handler.Requests).Body);
+        var transaction = body.RootElement.GetProperty("variables").GetProperty("input").GetProperty("transaction");
+        var item = Assert.Single(transaction.GetProperty("lineItems").EnumerateArray());
+        Assert.Equal("Hosting", item.GetProperty("name").GetString());
+        Assert.Equal("DEBIT", item.GetProperty("kind").GetString());
+        Assert.Equal("3", item.GetProperty("quantity").GetString());
+        Assert.Equal("2.50", item.GetProperty("unitAmount").GetString());
+        Assert.Equal("7.50", item.GetProperty("totalAmount").GetString());
+    }
+
+    /// <summary>
+    /// Builds a sale of one dollar for the charge tests.
+    /// </summary>
+    /// <param name="reference">The reference of the payment.</param>
+    /// <param name="deviceData">The device data, or <see langword="null"/> for none.</param>
+    /// <param name="customer">The payer details, or <see langword="null"/> for none.</param>
+    /// <param name="lines">The lines, or <see langword="null"/> for none.</param>
+    /// <returns>The sale.</returns>
+    private static BraintreeCharge Charge(
+        string reference,
+        string? deviceData = null,
+        BraintreeCustomerDetails? customer = null,
+        IReadOnlyList<BraintreeLineItem>? lines = null)
+    {
+        return new BraintreeCharge(BraintreeSamples.Nonce, reference, 100, Dollar, deviceData, customer, lines);
     }
 
     /// <summary>

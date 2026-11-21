@@ -48,7 +48,10 @@ host also gives the plugin an advanced store; the plugin refuses to start withou
    and the call that does not get the claim answers `Pending`. With the claim it looks once more, then charges the
    nonce with `chargePaymentMethod` for the amount it kept itself, with the reference as the order id. The nonce comes
    from the payer's browser and is never trusted for an amount or an order. The charge also carries the descriptor name
-   of the settings and the device data of the payer when there is one of a plausible shape. A transaction charged for another amount
+   of the settings and the device data of the payer when there is one of a plausible shape. It also carries the payer's
+   name, e-mail address and phone number as `customerDetails`, and the invoice lines as `lineItems`, both kept with the
+   payment when it was created and each sent only when it is in a shape Braintree accepts (the lines also only when they
+   add up to the amount). A transaction charged for another amount
    or currency than the kept one stays `Pending` with a warning. A nonce Braintree documents as unusable (already
    used, unknown or expired) does not decline the payment, because an earlier attempt may have moved the money and the
    search can lag: it answers the transaction if there is one and `Pending` otherwise. Any other failure throws.
@@ -56,7 +59,11 @@ host also gives the plugin an advanced store; the plugin refuses to start withou
    `notCharged`. A transaction is `Paid` only when it carries exactly the reference as its order id, has an id, a known
    currency and an amount that reads exactly and is above zero; the host receives that amount and currency to compare
    with the invoice.
-5. **Refund.** The host's refund id is kept at Braintree as the order id of the refund. A retry first looks for a refund
+5. **Refund.** The transaction is read by the id the plugin reported when the payment was paid, which the host gives
+   back as `RefundInstruction.TransactionId`; the read is a `node` lookup and not a search, so it does not lag. It must
+   carry the reference of the payment as its order id, or the refund is refused. A payment for which the host holds
+   no transaction id is found by searching for its order id instead.
+   The host's refund id is kept at Braintree as the order id of the refund. A retry first looks for a refund
    of the transaction that carries that id and answers it, so a refund is never sent twice; only that id decides,
    and the amounts already refunded only bound the total. The whole charge of a transaction that has not settled
    (`AUTHORIZED`, `SUBMITTED_FOR_SETTLEMENT`, `SETTLEMENT_PENDING`) is reversed with `reverseTransaction`, which voids it;
@@ -127,8 +134,14 @@ Braintree from this repository, because the tests never reach the network:
   `reverseTransaction` takes `transactionId` and answers the transaction in `reversal`.
 - The `ping` query answers `pong` for keys that work and an authentication error for keys that do not.
 - A transaction in `SETTLEMENT_PENDING` can be voided.
-- The payer's e-mail address and the saved method of a payment are not used: the plugin implements no stored
-  credentials.
+- The `node(id:)` query answers a `Transaction` for the `id` that `chargePaymentMethod` returned, with the same fields
+  as the search, and an id of another kind of object answers an object without them.
+- `chargePaymentMethod` accepts `transaction.customerDetails` (`firstName`, `lastName`, `email`, `phoneNumber`) and
+  `transaction.lineItems` (`name`, `kind` as `DEBIT`, `quantity`, `unitAmount`, `totalAmount`), and does not refuse a
+  phone number of 5 to 15 digits with the usual separators.
+- The name of a line is limited to 35 characters for a card payment (PayPal allows more), and the plugin sends card
+  payments only.
+- The saved method of a payment is not used: the plugin implements no stored credentials.
 
 ## Bumping the Drop-in version
 
@@ -141,8 +154,10 @@ sandbox payment of every method the settings turn on (card, 3-D Secure, PayPal, 
 
 Stored payment methods (a vault, `createCustomer`, `vaultPaymentMethod` and `IStoredCredentialPlugin`), a merchant
 account per currency (the payment instruction carries no currency), disputes, bank debit and other local methods, the
-nonce as a posted field and the callback base address wait for a sandbox account or for a change of the SDK, and are
-tracked in the plugin's issue.
+nonce as a posted field and the callback base address (`PaymentInstruction.CallbackBaseUrl`, until a host release fills
+it) wait for a sandbox account or for a change of the host, and are tracked in the plugin's issue. The billing country
+and the payer details for 3-D Secure are not sent: the GraphQL transaction input has no billing address and Drop-in's
+documentation does not confirm the members for the e-mail address.
 
 ## Marketplace listing
 

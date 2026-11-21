@@ -11,10 +11,12 @@ namespace Innovayse.Hostpanel.Plugins.Braintree.Infrastructure.Dtos;
 /// <param name="Search">The result of the transaction search.</param>
 /// <param name="ReverseTransaction">The payload of the reversal operation.</param>
 /// <param name="Ping">The answer of the ping query, <c>pong</c> when the keys work.</param>
+/// <param name="Node">The object the node lookup found; null when no object has the id.</param>
 internal sealed record BraintreeDataWire(
     [property: JsonPropertyName("createClientToken")] BraintreeClientTokenPayloadWire? CreateClientToken,
     [property: JsonPropertyName("chargePaymentMethod")] BraintreeTransactionPayloadWire? ChargePaymentMethod,
     [property: JsonPropertyName("refundTransaction")] BraintreeRefundPayloadWire? RefundTransaction,
     [property: JsonPropertyName("search")] BraintreeSearchWire? Search,
     [property: JsonPropertyName("reverseTransaction")] BraintreeReversalPayloadWire? ReverseTransaction,
-    [property: JsonPropertyName("ping")] string? Ping);
+    [property: JsonPropertyName("ping")] string? Ping,
+    [property: JsonPropertyName("node")] BraintreeTransactionWire? Node);
