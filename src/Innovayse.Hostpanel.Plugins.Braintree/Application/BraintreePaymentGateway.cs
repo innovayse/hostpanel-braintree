@@ -23,8 +23,9 @@ namespace Innovayse.Hostpanel.Plugins.Braintree.Application;
 /// reference, an id, an amount and a currency. A refund carries the host's refund id to Braintree as its order id and
 /// looks for it first, so a repeated refund is never sent twice; the whole charge of a transaction that has not
 /// settled is reversed instead, which voids it. A payment that waits for its payer can be cancelled, and the check
-/// behind the Test Connection button pings Braintree with the keys. The plugin uses no webhook: the charge is
-/// synchronous and every state is read on request. Configured from the admin Integrations page through the
+/// behind the Test Connection button pings Braintree with the keys. A webhook is verified by its <c>bt_signature</c>
+/// and only asks the host to read the payment again; it never marks a payment paid, because every state is read from
+/// Braintree on request. Configured from the admin Integrations page through the
 /// <c>integration:braintree:*</c> settings.
 /// </summary>
 public sealed class BraintreePaymentGateway
@@ -261,6 +262,14 @@ public sealed class BraintreePaymentGateway
         ArgumentNullException.ThrowIfNull(call);
 
         // The settings are read per call, since the administrator may change them while the plugin is loaded.
+        if (call.Route == BraintreeRoutes.WebhookRoute)
+        {
+            var options = ReadOptions();
+            var webhook = new BraintreeWebhookEndpoint(
+                new BraintreeWebhookSignature(options.PublicKey, options.PrivateKey), _logger);
+            return await webhook.HandleAsync(call, ct);
+        }
+
         var endpoint = new BraintreeCheckoutEndpoint(
             CreateClient(), _orders, new BraintreeCheckoutPage(), ReadFeatures());
         return await endpoint.HandleAsync(call, ct);

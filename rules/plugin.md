@@ -31,7 +31,8 @@ compose itself. `Architecture/LayerDependencyTests` enforces this.
 ## The manifest (`plugin.json`)
 
 - `id` is the plugin id: lower case, digits and single hyphens, never changed after release.
-- `author` is `Innovayse`. `type` is `Payment`. `sdkVersion` is the version of the manifest format the host accepts
+- `author` is `Innovayse`. `type` is `Payment`.
+- `minHostVersion` is the first host release that ships the pinned SDK (SDK 3.19.0 is first shipped by host 0.12.0); it is a host version, never an SDK version. `sdkPackageVersion` names the pinned package (3.19.0). `sdkVersion` is the version of the manifest format the host accepts
   (`1.0`), not the version of the `Hostpanel.Sdk` package; the package version is the one pinned in
   `Directory.Packages.props`.
 - `entryPoint` is the full name of the gateway class,

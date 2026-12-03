@@ -4,6 +4,23 @@ All notable changes to this plugin are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the plugin follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0]
+
+### Changed
+
+- Built on Hostpanel.Sdk 3.19.0; minHostVersion 0.12.0.
+
+## [1.4.0]
+
+### Added
+
+- A webhook route, `POST /webhook` under the plugin's callback routes. The `bt_signature` is verified over the `bt_payload` with the configured keys, the way Braintree's server libraries do (HMAC-SHA1 keyed with the SHA-1 of the private key, compared in constant time), before the payload is decoded; a wrong signature is refused with `403`. The payload is read with an XML reader that refuses document type declarations and external entities. A verified notification about a payment of this plugin only asks the host to read that payment again through `IPluginHostPaymentApi.RequestOrderReadAsync` (SDK 3.11.0); it never marks a payment paid, so a repeated notification only causes another read.
+- The operator guide `docs/payments/braintree.md`, which states that the plugin has not yet been tested against the Braintree sandbox.
+
+### Fixed
+
+- `minHostVersion` is now 0.9.0. Hostpanel 0.8.0 ships `Hostpanel.Sdk` 3.10.0, not 3.11.0; the first host release with an SDK of at least 3.11.0 is 0.9.0 (SDK 3.13.0), so on 0.8.0 the plugin would fail to load.
+
 ## [1.3.0]
 
 ### Added

@@ -1,7 +1,7 @@
 namespace Innovayse.Hostpanel.Plugins.Braintree.Domain;
 
 /// <summary>
-/// The address of the checkout page the plugin serves as a callback route, where the payer completes the card step.
+/// The callback routes of the plugin: the checkout page, where the payer completes the card step, and the webhook.
 /// </summary>
 internal static class BraintreeRoutes
 {
@@ -9,6 +9,11 @@ internal static class BraintreeRoutes
     /// The path of the checkout route below the callback base, as <c>plugin.json</c> declares it.
     /// </summary>
     public const string CheckoutRoute = "/checkout";
+
+    /// <summary>
+    /// The path of the webhook route below the callback base, as <c>plugin.json</c> declares it.
+    /// </summary>
+    public const string WebhookRoute = "/webhook";
 
     /// <summary>
     /// The query parameter that carries the reference of the payment.
