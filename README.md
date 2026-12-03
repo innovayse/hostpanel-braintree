@@ -11,7 +11,7 @@ Drop-in, shown on a checkout page the plugin serves, and the plugin charges the 
 
 - Plugin id: `braintree`, type `Payment`, manifest version 2, capabilities `endpoints` and `paymentReturn`; it also
   implements `IPaymentCancelPlugin` and `IPluginStatus`, which the host finds by interface.
-- SDK: `Hostpanel.Sdk` **3.11.0** from nuget.org, pinned in `Directory.Packages.props`.
+- SDK: `Hostpanel.Sdk` **3.19.0** from nuget.org, pinned in `Directory.Packages.props`.
 - Target: `net8.0`.
 - API: Braintree GraphQL API (`Braintree-Version: 2019-01-01`), authenticated with the public and private key as a Basic
   authorization.
@@ -19,7 +19,7 @@ Drop-in, shown on a checkout page the plugin serves, and the plugin charges the 
 
 ## Host requirement
 
-The plugin needs Hostpanel **0.8.0** or later (`minHostVersion`), the first release that ships `Hostpanel.Sdk` 3.11.0, which the
+The plugin needs Hostpanel **0.12.0** or later (`minHostVersion`), the first release that ships `Hostpanel.Sdk` 3.19.0, which the
 plugin uses for amounts. It also needs what 0.5.0 added: the browser step, HTML
 callback replies served under a content security policy that allows the plugin's `externalOrigins` inside a sandbox
 without the same origin, and the return parameters passed to `CompleteAsync`. Hosts before 0.5.0 do not have them. The
@@ -82,7 +82,11 @@ host also gives the plugin an advanced store; the plugin refuses to start withou
 Words are read by exact name from tables in `BraintreeWire`, never from an enum name, and the host is given only the
 documented word or `unknown`.
 
-There is no webhook: the charge is synchronous and every state is read on request.
+A webhook at `/api/plugins/braintree/callback/webhook` (POST) is optional. Its `bt_signature` is verified over the
+`bt_payload` with the configured keys before the payload is read, and a notification with a wrong signature is refused
+with `403`. A verified notification about a payment of this plugin only asks the host to read that payment again
+(`IPluginHostPaymentApi.RequestOrderReadAsync`); it never marks a payment paid, so a repeated notification is harmless.
+See `docs/payments/braintree.md`.
 
 ## Settings
 

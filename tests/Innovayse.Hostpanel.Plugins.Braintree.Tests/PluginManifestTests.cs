@@ -69,23 +69,29 @@ public sealed class PluginManifestTests
         Assert.Equal(BraintreePaymentGateway.PluginId, manifest.Id);
         Assert.Matches("^[a-z0-9-]{1,64}$", manifest.Id);
         Assert.Equal("1.0", manifest.SdkVersion);
+        Assert.Equal("3.19.0", manifest.SdkPackageVersion);
         Assert.True(manifest.ShowInIntegrations);
     }
 
     /// <summary>
-    /// The capabilities and the one callback the manifest declares are exactly the interfaces the class implements.
+    /// The capabilities and the two callbacks the manifest declares, the checkout page and the webhook, are exactly the
+    /// interfaces the class implements.
     /// </summary>
     [Fact]
-    public void Manifest_TheShippedFile_DeclaresTheCheckoutCallbackAndThePaymentReturn()
+    public void Manifest_TheShippedFile_DeclaresTheCheckoutAndWebhookCallbacksAndThePaymentReturn()
     {
         var manifest = Load();
 
         Assert.Equal(
             new[] { PluginCapabilities.Endpoints, PluginCapabilities.PaymentReturn },
             manifest.Capabilities.ToArray());
-        var route = Assert.Single(manifest.Api.Callbacks);
-        Assert.Equal(PluginRouteMethod.Get, route.Method);
-        Assert.Equal(BraintreeRoutes.CheckoutRoute, route.Path);
+        Assert.Equal(2, manifest.Api.Callbacks.Count);
+        Assert.Contains(
+            manifest.Api.Callbacks,
+            route => route.Method == PluginRouteMethod.Get && route.Path == BraintreeRoutes.CheckoutRoute);
+        Assert.Contains(
+            manifest.Api.Callbacks,
+            route => route.Method == PluginRouteMethod.Post && route.Path == BraintreeRoutes.WebhookRoute);
         Assert.Empty(manifest.Api.CallbackProblems());
         Assert.Empty(manifest.Api.Client);
         Assert.Empty(manifest.Api.Admin);
@@ -131,7 +137,7 @@ public sealed class PluginManifestTests
     {
         using var manifest = RepositoryFiles.ManifestDocument();
 
-        Assert.Equal("0.8.0", manifest.RootElement.GetProperty("minHostVersion").GetString());
+        Assert.Equal("0.12.0", manifest.RootElement.GetProperty("minHostVersion").GetString());
     }
 
     /// <summary>
